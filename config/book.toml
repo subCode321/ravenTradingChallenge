@@ -1,0 +1,41 @@
+# Second collector process: local order books built from Binance's diff-depth streams.
+#
+# Runs alongside config/collector.toml (start it in its own window) so adding it never
+# interrupts the main capture. Writes the "book" table into the same data directory, and
+# keeps its own logs so the two processes never write to the same log file.
+#
+# Snapshot sizes: spot allows up to 5000 levels (request weight 250), USD-M futures up to
+# 1000 (weight 20). Deep snapshots matter because a level that never changes after the
+# snapshot is only known from the snapshot; the periodic refresh bounds that staleness.
+
+data_dir = "data"
+log_dir = "logs/book"
+flush_interval_s = 60
+stats_interval_s = 60
+silence_timeout_s = 60
+max_connection_age_s = 82800
+keep_awake = true
+
+[[connections]]
+name = "spot_book"
+venue = "binance_spot"
+url = "wss://stream.binance.com:9443/stream"
+streams = ["btcusdt@depth@100ms"]
+
+[connections.book]
+rule = "spot"
+snapshot_url = "https://api.binance.com/api/v3/depth?symbol={symbol}&limit=5000"
+levels = 20
+refresh_s = 1800
+
+[[connections]]
+name = "um_book"
+venue = "binance_um"
+url = "wss://fstream.binance.com/public/stream"
+streams = ["btcusdt@depth@100ms"]
+
+[connections.book]
+rule = "futures"
+snapshot_url = "https://fapi.binance.com/fapi/v1/depth?symbol={symbol}&limit=1000"
+levels = 20
+refresh_s = 1800

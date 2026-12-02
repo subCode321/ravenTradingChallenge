@@ -22,9 +22,10 @@ from datetime import datetime, timezone
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
+from .booktracker import BookTracker
 from .clock import now_us
 from .config import ConnectionConfig, Settings
-from .parsing import UnknownStream, parse_message
+from .parsing import UnknownStream, parse_message, stream_kind
 from .stats import Stats
 from .writer import ParquetSink
 
@@ -44,6 +45,16 @@ class Session:
         self.conn_id = f"{cfg.name}-{stamp}-{generation}"
         self.last_msg: dict[str, float | None] = {s: None for s in cfg.streams}
         self.healthy = asyncio.Event()        # set once every stream has delivered
+        # Diff-depth streams feed a local order book instead of being written raw.
+        # A new connection always starts a fresh book: after a reconnect it must resync.
+        self.trackers: dict[str, BookTracker] = {}
+        for s in cfg.streams:
+            symbol, kind = stream_kind(s)
+            if kind == "book":
+                if cfg.book is None:
+                    raise ValueError(f"{cfg.name}: {s} is a diff-depth stream but [connections.book] is missing")
+                self.trackers[s] = BookTracker(stream=s, venue=cfg.venue, symbol=symbol, cfg=cfg.book,
+                                               sink=sink, stats=stats, conn_id=self.conn_id)
         self.messages = 0
         self.close_reason: str | None = None
         self._ws = None
@@ -75,6 +86,12 @@ class Session:
                 watchdog.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await watchdog
+                # On a planned rotation the new connection's book is already valid and
+                # takes over, so the old one stops quietly instead of flagging invalid.
+                planned = self.close_reason == "planned rotation"
+                for t in self.trackers.values():
+                    t.close(f"connection closed: {self.close_reason or 'closed by server'}",
+                            mark_invalid=not planned)
         return self.close_reason or "closed by server"
 
     def _handle(self, raw: str | bytes, ts_local: int) -> None:
@@ -85,6 +102,16 @@ class Session:
             self.stats.parse_errors += 1
             log.warning("[%s] unexpected message: %.200r", self.conn_id, raw)
             return
+        tracker = self.trackers.get(stream)
+        if tracker is not None:
+            try:
+                tracker.on_message(data, ts_local, self.messages)
+            except (KeyError, ValueError, TypeError) as e:
+                self.stats.parse_errors += 1
+                log.warning("[%s] bad depth event on %s (%r): %.200r", self.conn_id, stream, e, data)
+                return
+            self._seen(stream)
+            return
         try:
             table, row = parse_message(stream, data, venue=self.cfg.venue, ts_local=ts_local,
                                        conn_id=self.conn_id, recv_seq=self.messages)
@@ -93,10 +120,16 @@ class Session:
             log.warning("[%s] could not parse %s message (%r): %.200r", self.conn_id, stream, e, data)
             return
         self.sink.add(table, row)
+        self._seen(stream)
+
+    def _seen(self, stream: str) -> None:
         self.stats.on_message(self.cfg.venue, stream)
         if stream in self.last_msg:
             self.last_msg[stream] = time.monotonic()
-            if not self.healthy.is_set() and all(v is not None for v in self.last_msg.values()):
+            # Healthy = every stream delivering and every local book synced, so a planned
+            # rotation only hands over to a connection whose books are already valid.
+            if (not self.healthy.is_set() and all(v is not None for v in self.last_msg.values())
+                    and all(t.valid for t in self.trackers.values())):
                 self.healthy.set()
                 self.stats.event("healthy", conn_id=self.conn_id)
 

@@ -8,11 +8,22 @@ from pathlib import Path
 
 
 @dataclass(frozen=True)
+class BookConfig:
+    """Settings for diff-depth streams kept as a local order book (see book.py)."""
+    rule: str                       # "spot" or "futures": Binance's sync rules differ
+    snapshot_url: str               # REST depth snapshot; {symbol} is filled in, upper case
+    levels: int = 10                # how many levels per side to write out
+    refresh_s: float = 1800.0       # re-seed from a fresh snapshot this often, with no gap
+    min_fetch_interval_s: float = 2.0
+
+
+@dataclass(frozen=True)
 class ConnectionConfig:
     name: str
     venue: str
     url: str
     streams: tuple[str, ...]
+    book: BookConfig | None = None
 
     def full_url(self) -> str:
         """Combined-stream URL: <base>?streams=a/b/c (Binance's documented format)."""
@@ -43,7 +54,13 @@ def load_settings(path: str | Path) -> Settings:
         streams = tuple(s.strip() for s in c["streams"])
         if not streams:
             raise ValueError(f"connection {c['name']!r} has no streams")
-        conns.append(ConnectionConfig(c["name"], c["venue"], c["url"], streams))
+        book = None
+        if "book" in c:
+            b = dict(c["book"])
+            if b.get("rule") not in ("spot", "futures"):
+                raise ValueError(f"connection {c['name']!r}: book.rule must be 'spot' or 'futures'")
+            book = BookConfig(**b)
+        conns.append(ConnectionConfig(c["name"], c["venue"], c["url"], streams, book))
     if not conns:
         raise ValueError("config has no [[connections]]")
     names = [c.name for c in conns]

@@ -40,8 +40,10 @@ def stream_kind(stream: str) -> tuple[str, str]:
         return sym.upper(), "bbo"
     if rest == "aggTrade":
         return sym.upper(), "trades"
+    if rest == "depth" or rest.startswith("depth@"):
+        return sym.upper(), "book"      # diff stream: handled by book.py, not parse_message
     if rest.startswith("depth"):
-        return sym.upper(), "depth"
+        return sym.upper(), "depth"     # partial snapshot, e.g. depth10@100ms
     raise UnknownStream(stream)
 
 
@@ -56,6 +58,8 @@ def parse_message(
 ) -> tuple[str, dict[str, Any]]:
     """Return (table_name, row) for one message. Raises UnknownStream / KeyError on bad input."""
     symbol, table = stream_kind(stream)
+    if table == "book":
+        raise UnknownStream(f"{stream} is a diff-depth stream; route it to a BookTracker")
     tail = {"conn_id": conn_id, "recv_seq": recv_seq}
 
     if table == "bbo":

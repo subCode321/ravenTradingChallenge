@@ -66,4 +66,25 @@ DEPTH = pa.schema([
     *_common_tail,
 ])
 
-SCHEMAS = {"bbo": BBO, "trades": TRADES, "depth": DEPTH}
+# Top levels of our own locally maintained book (diff stream + REST snapshot, see book.py).
+# One row per applied diff event while the book is valid. A row with book_valid=False and
+# empty levels marks the moment the book stopped being trustworthy (missed event, crossed
+# book, disconnect); it stays invalid until the next book_valid=True row.
+BOOK = pa.schema([
+    pa.field("ts_local", pa.int64(), nullable=False),
+    pa.field("ts_exchange", pa.int64()),
+    pa.field("ts_txn", pa.int64()),
+    pa.field("venue", pa.string(), nullable=False),
+    pa.field("symbol", pa.string(), nullable=False),
+    pa.field("update_id", pa.int64()),
+    pa.field("first_update_id", pa.int64()),
+    pa.field("prev_update_id", pa.int64()),
+    pa.field("book_valid", pa.bool_(), nullable=False),
+    pa.field("bid_px", _levels, nullable=False),
+    pa.field("bid_qty", _levels, nullable=False),
+    pa.field("ask_px", _levels, nullable=False),
+    pa.field("ask_qty", _levels, nullable=False),
+    *_common_tail,
+])
+
+SCHEMAS = {"bbo": BBO, "trades": TRADES, "depth": DEPTH, "book": BOOK}
