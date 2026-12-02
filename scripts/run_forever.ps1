@@ -20,7 +20,7 @@ if (-not (Test-Path $python)) {
 }
 
 $name = [IO.Path]::GetFileNameWithoutExtension($Config)
-$Host.UI.RawUI.WindowTitle = "collector: $name (auto-restart)"
+try { $Host.UI.RawUI.WindowTitle = "collector: $name (auto-restart)" } catch { }  # no window when run as a task
 New-Item -ItemType Directory -Force -Path (Join-Path $repo "logs") | Out-Null
 $restartLog = Join-Path $repo "logs\restarts.log"
 

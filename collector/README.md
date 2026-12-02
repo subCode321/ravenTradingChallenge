@@ -86,20 +86,27 @@ If it stops (crash, reboot, Windows Update), just run the same command again. Ne
 
 ## Keeping it running unattended (Windows)
 
-There are two layers of protection:
+There are three layers of protection:
 
 - **Inside the collector:** dropped connections, silent streams and Binance's 24 h disconnect are all handled by reconnecting (see Design decisions).
-- **Around the collector** (`scripts/`): if the Python process itself exits (crash, unhandled error), [`run_forever.ps1`](../scripts/run_forever.ps1) restarts it after 5 s, backing off to 5 min if it keeps failing at once. Each restart is appended to `logs/restarts.log` for the data-quality report.
+- **Around the collector:** if the Python process itself exits (crash, unhandled error), [`run_forever.ps1`](../scripts/run_forever.ps1) restarts it after 5 s, backing off to 5 min if it keeps failing at once. Each restart is appended to `logs/restarts.log` for the data-quality report.
+- **Around Windows:** [`install_tasks.ps1`](../scripts/install_tasks.ps1) registers the three collectors as **background scheduled tasks**. They start when Windows boots, even before anyone logs in, and have no terminal window. A Windows Update restart, a Windows Terminal update or an accidental window close can't stop them.
 
 ```powershell
-# all three collectors, each in its own auto-restarting window
-powershell -ExecutionPolicy Bypass -File scripts\start_all.ps1
+# once, from an Administrator PowerShell: install and start the three background tasks
+powershell -ExecutionPolicy Bypass -File scripts\install_tasks.ps1
 
-# optional, once: start them automatically whenever you log in (e.g. after a reboot)
-powershell -ExecutionPolicy Bypass -File scripts\register_startup.ps1
+# any time: are they running, and is fresh data landing?
+powershell -ExecutionPolicy Bypass -File scripts\status.ps1
+
+# stop everything (e.g. before pulling new collector code); start again afterwards with
+#   Get-ScheduledTask -TaskName "RavenCollector-*" | Start-ScheduledTask
+powershell -ExecutionPolicy Bypass -File scripts\stop_all.ps1
 ```
 
-Ctrl+C or closing a window stops that collector for good. To prevent unattended reboots, pause Windows Update for the capture week (Settings → Windows Update → Pause updates).
+Each collector holds a lock file (`<log_dir>/collector.lock`), so a second copy with the same config refuses to start. A background task and a manually opened window can never both write. `scripts\start_all.ps1` is the window-based alternative, if you'd rather watch the output live.
+
+Also pause Windows Update for the capture week (Settings → Windows Update → Pause updates) and keep the laptop plugged in.
 
 ## Where things go
 
