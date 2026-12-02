@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
+from .clock import now_us
 from .config import ConnectionConfig, Settings
 from .parsing import UnknownStream, parse_message
 from .stats import Stats
@@ -67,7 +68,7 @@ class Session:
             try:
                 async for raw in ws:
                     # Stamp receive time first, before any parsing (brief Appendix B).
-                    ts_local = time.time_ns() // 1000
+                    ts_local = now_us()
                     self.messages += 1
                     self._handle(raw, ts_local)
             finally:

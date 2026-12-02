@@ -21,15 +21,17 @@ Every row carries **`ts_local`** (our receive time, µs UTC, stamped before pars
 - **Keepalive.** The `websockets` library answers Binance's pings automatically and sends its own every 20 s, so a half-dead TCP connection is detected within about 80 s.
 - **Storage.** Rows are buffered in memory and written every `flush_interval_s` (default 60 s) as new, immutable, zstd-compressed Parquet part files, partitioned by `table/venue/symbol/date/hour` of `ts_local`. Each file is written to `.tmp` and then renamed, so a crash or power cut loses at most the last minute and never leaves a corrupt file.
 - **Depth: `depth10@100ms` snapshots, not the incremental diff stream (for now).** Partial-depth snapshots give the top 10 levels every 100 ms with no local book to maintain, so there is no snapshot/sequence-gap logic to get wrong on day one. The brief's "should" (an incremental `@depth@100ms` book kept locally with sequence validation) is a possible upgrade if time allows.
-- **Clock.** Receive times come from the PC's wall clock. On Windows, Python 3.13+ reads the precise system clock (about 1 µs); older versions tick every ~15.6 ms, so the collector warns if the clock is coarse. Clock skew against Binance is visible later as `ts_local - ts_exchange` on the streams that have both.
+- **Clock.** Receive times come from the PC's wall clock ([`clock.py`](clock.py)). Before Python 3.13, `time.time()` on Windows ticks only every ~15.6 ms, so on those versions the collector calls the Windows API `GetSystemTimePreciseAsFileTime` directly (about 1 µs). It sanity-checks that clock against Python's before using it. Clock skew against Binance is visible later as `ts_local - ts_exchange` on the streams that have both.
+- **Not in OneDrive.** The collector warns if the data folder is inside OneDrive, because sync can lock files mid-write and would upload gigabytes.
 
 ## Running on Windows
 
-1. Install **Python 3.13** from python.org and tick "Add python.exe to PATH". Check it in PowerShell with `python --version`.
-2. Get the code and install it:
+1. Install **Python 3.11+** from python.org (3.12 is fine; the collector reads the precise Windows clock itself) and tick "Add python.exe to PATH".
+2. Get the code into a folder **outside OneDrive** (not Desktop or Documents if those sync) and install it:
    ```powershell
-   git clone https://github.com/subCode321/ravenTradingChallenge.git
-   cd ravenTradingChallenge
+   mkdir C:\dev
+   git clone https://github.com/subCode321/ravenTradingChallenge.git C:\dev\ravenTradingChallenge
+   cd C:\dev\ravenTradingChallenge
    python -m venv .venv
    .venv\Scripts\activate
    pip install -e ".[dev]"

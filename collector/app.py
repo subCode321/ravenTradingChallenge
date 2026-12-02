@@ -8,9 +8,9 @@ import logging
 import logging.handlers
 import platform
 import sys
-import time
 from pathlib import Path
 
+from .clock import CLOCK_NAME, CLOCK_RESOLUTION
 from .config import Settings
 from .connection import supervise
 from .stats import Stats
@@ -43,12 +43,14 @@ def keep_awake() -> bool:
 
 
 def log_environment(settings: Settings) -> None:
-    clock = time.get_clock_info("time")
-    log.info("python %s on %s; wall clock %s, resolution %.1e s",
-             platform.python_version(), platform.platform(), clock.implementation, clock.resolution)
-    if clock.resolution > 1e-3:
-        log.warning("wall-clock resolution is coarse (%.1f ms). On Windows use Python 3.13+, "
-                    "which reads the precise system clock.", clock.resolution * 1e3)
+    log.info("python %s on %s; receive clock %s, resolution %.1e s",
+             platform.python_version(), platform.platform(), CLOCK_NAME, CLOCK_RESOLUTION)
+    if CLOCK_RESOLUTION > 1e-3:
+        log.warning("receive-clock resolution is coarse (%.1f ms); timestamps will be quantised.",
+                    CLOCK_RESOLUTION * 1e3)
+    if "onedrive" in str(settings.data_dir.resolve()).lower():
+        log.warning("data directory is inside OneDrive. Sync can lock files mid-write and will "
+                    "upload gigabytes; move the project to a folder like C:\\dev instead.")
     log.info("writing to %s; %d connections: %s", settings.data_dir.resolve(), len(settings.connections),
              ", ".join(f"{c.name}[{', '.join(c.streams)}]" for c in settings.connections))
 
