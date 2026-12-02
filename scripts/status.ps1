@@ -13,8 +13,12 @@ Get-ScheduledTask -TaskName "RavenCollector-*" -ErrorAction SilentlyContinue |
     Select-Object TaskName, State | Format-Table -AutoSize
 
 Write-Host "== Running collectors (expect 3)"
-Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
-    Where-Object { $_.CommandLine -match "-m collector" } |
+# A venv's python.exe on Windows is a small launcher that starts the real interpreter as a
+# child process, so each collector shows up twice. List only the top-level one.
+$collectors = Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+    Where-Object { $_.CommandLine -match "-m collector" }
+$ids = $collectors.ProcessId
+$collectors | Where-Object { $ids -notcontains $_.ParentProcessId } |
     Select-Object ProcessId, CreationDate,
         @{ n = "Config"; e = { ($_.CommandLine -split "--config ")[1] } } |
     Format-Table -AutoSize
