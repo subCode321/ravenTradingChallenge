@@ -1,0 +1,23 @@
+# Captured market data and runtime logs — never commit gigabytes (brief §6).
+# A small sample goes in sample_data/ instead.
+data/
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets — no API keys in the repo (brief §7.5)
+.env
+*.key
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
