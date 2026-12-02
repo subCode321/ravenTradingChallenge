@@ -84,6 +84,23 @@ If it stops (crash, reboot, Windows Update), just run the same command again. Ne
    ```
    Five connections should connect. After a minute the stats should show every stream except liquidations with a non-zero rate. Liquidations only appear when one happens. Logs go to `logs\extras\`.
 
+## Keeping it running unattended (Windows)
+
+There are two layers of protection:
+
+- **Inside the collector:** dropped connections, silent streams and Binance's 24 h disconnect are all handled by reconnecting (see Design decisions).
+- **Around the collector** (`scripts/`): if the Python process itself exits (crash, unhandled error), [`run_forever.ps1`](../scripts/run_forever.ps1) restarts it after 5 s, backing off to 5 min if it keeps failing at once. Each restart is appended to `logs/restarts.log` for the data-quality report.
+
+```powershell
+# all three collectors, each in its own auto-restarting window
+powershell -ExecutionPolicy Bypass -File scripts\start_all.ps1
+
+# optional, once: start them automatically whenever you log in (e.g. after a reboot)
+powershell -ExecutionPolicy Bypass -File scripts\register_startup.ps1
+```
+
+Ctrl+C or closing a window stops that collector for good. To prevent unattended reboots, pause Windows Update for the capture week (Settings → Windows Update → Pause updates).
+
 ## Where things go
 
 - `data/<table>/<venue>/BTCUSDT/<date>/<hour>/part-*.parquet`: the data (git-ignored)
