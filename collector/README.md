@@ -35,6 +35,22 @@ Every row carries **`ts_local`** (our receive time, µs UTC, stamped before pars
 - **Reconnects** always start a fresh book; the old one is marked invalid. On a planned 23 h rotation the new connection only takes over once its book is valid.
 - **Tests** (`tests/test_book.py`, `tests/test_book_e2e.py`): the sync rules for both markets, plus end-to-end runs against a fake exchange that keeps a true book. Every valid row written must equal the true book at that update id, including after a deliberately dropped event and across refreshes.
 
+## Extra data (third process)
+
+`config/extras.toml` captures optional data (brief §2.2, "up to you") in its own process, so starting it never interrupts the required capture:
+
+| Data | Source | Table | Why |
+|---|---|---|---|
+| BTC/ETH perp mark price, index price, funding rate, next funding time | Binance `<sym>@markPrice@1s` (`/market`) | `mark` | Regimes around funding times; spot–perp–index relationships |
+| BTC/ETH perp liquidations | Binance `<sym>@forceOrder` (`/market`) | `liquidations` | Forced flow (idea #9) |
+| ETHUSDT spot + perp quotes, trades, depth10 | Binance, same streams as BTC | `bbo`, `trades`, `depth` | Cross-asset signals |
+| BTCUSDT spot + linear perp top of book and trades | Bybit v5 `orderbook.1`, `publicTrade` | `bbo`, `trades_bybit` | Does another venue lead Binance? (idea #4) |
+
+- **Liquidations are a sample, not a census.** Binance pushes at most one liquidation per symbol per second, the largest in that window. Any analysis has to treat the series as "largest liquidation each second, if any", not total forced flow.
+- **Sparse streams.** Liquidations can be silent for minutes, so they are listed in `sparse_streams`: excluded from the silence watchdog. They share a connection with the steady mark-price stream, so a dead or mis-routed connection is still caught.
+- **Bybit protocol.** Bybit subscribes by message (`{"op": "subscribe", "args": [...]}`), not in the URL, and expects an application-level `{"op": "ping"}` every 20 s. A rejected subscription is logged (`subscribe_failed`) and the connection is retried. Level-1 order book messages are always full snapshots, so each one becomes one `bbo` row. `ts_exchange` is Bybit's `ts` (when its system produced the message) and `ts_txn` is `cts` (matching-engine time).
+- **Bybit trades** go in their own table because Bybit trade ids are strings. `is_buyer_maker` is derived from the taker side, so it means the same thing as Binance's.
+
 ## Running on Windows
 
 1. Install **Python 3.11+** from python.org (3.12 is fine; the collector reads the precise Windows clock itself) and tick "Add python.exe to PATH".
@@ -62,6 +78,11 @@ If it stops (crash, reboot, Windows Update), just run the same command again. Ne
    python -m collector --config config/book.toml
    ```
    Within a few seconds it should log `book is live` for both `spot_book` and `um_book`. Its logs go to `logs\book\`.
+7. Start the extras process in a **third** window:
+   ```powershell
+   python -m collector --config config/extras.toml
+   ```
+   Five connections should connect. After a minute the stats should show every stream except liquidations with a non-zero rate. Liquidations only appear when one happens. Logs go to `logs\extras\`.
 
 ## Where things go
 

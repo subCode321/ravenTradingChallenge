@@ -12,7 +12,9 @@ Live capture of Binance BTCUSDT spot and USDⓈ-M perpetual market data, and a m
 | Path | What it is |
 |---|---|
 | `collector/` | Live WebSocket → Parquet collector ([collector/README.md](collector/README.md)) |
-| `config/collector.toml` | Which streams to capture, flush/watchdog settings |
+| `config/collector.toml` | Required capture: BTCUSDT spot + perp quotes, trades, depth10 |
+| `config/book.toml` | Local order books from the diff-depth streams (second process) |
+| `config/extras.toml` | Mark price/funding, liquidations, ETHUSDT, Bybit (third process) |
 | `tests/` | Tests (run with `pytest`) |
 | `AI_USAGE.md` | Where AI was used (brief §7.2) |
 
