@@ -87,4 +87,56 @@ BOOK = pa.schema([
     *_common_tail,
 ])
 
-SCHEMAS = {"bbo": BBO, "trades": TRADES, "depth": DEPTH, "book": BOOK}
+# Binance USD-M <sym>@markPrice@1s: mark/index price and funding, once a second.
+MARK = pa.schema([
+    pa.field("ts_local", pa.int64(), nullable=False),
+    pa.field("ts_exchange", pa.int64()),
+    pa.field("venue", pa.string(), nullable=False),
+    pa.field("symbol", pa.string(), nullable=False),
+    pa.field("mark_px", pa.float64(), nullable=False),
+    pa.field("index_px", pa.float64()),
+    pa.field("est_settle_px", pa.float64()),
+    pa.field("funding_rate", pa.float64()),
+    pa.field("next_funding_time", pa.int64()),   # µs UTC
+    *_common_tail,
+])
+
+# Binance USD-M <sym>@forceOrder. NB: a SAMPLE, not every liquidation -- Binance pushes at
+# most one liquidation per symbol per 1000 ms (the largest in that window).
+LIQUIDATIONS = pa.schema([
+    pa.field("ts_local", pa.int64(), nullable=False),
+    pa.field("ts_exchange", pa.int64()),
+    pa.field("ts_trade", pa.int64()),
+    pa.field("venue", pa.string(), nullable=False),
+    pa.field("symbol", pa.string(), nullable=False),
+    pa.field("side", pa.string(), nullable=False),        # SELL = a long was liquidated
+    pa.field("order_type", pa.string()),
+    pa.field("time_in_force", pa.string()),
+    pa.field("orig_qty", pa.float64()),
+    pa.field("price", pa.float64()),
+    pa.field("avg_price", pa.float64()),
+    pa.field("status", pa.string()),
+    pa.field("last_filled_qty", pa.float64()),
+    pa.field("filled_qty", pa.float64()),
+    *_common_tail,
+])
+
+# Bybit publicTrade. Separate from Binance `trades` because Bybit trade ids are strings
+# (UUID-style on derivatives); is_buyer_maker is derived so the two are comparable.
+TRADES_BYBIT = pa.schema([
+    pa.field("ts_local", pa.int64(), nullable=False),
+    pa.field("ts_exchange", pa.int64()),                  # message "ts"
+    pa.field("ts_trade", pa.int64()),                     # fill time "T"
+    pa.field("venue", pa.string(), nullable=False),
+    pa.field("symbol", pa.string(), nullable=False),
+    pa.field("trade_id", pa.string(), nullable=False),
+    pa.field("seq", pa.int64()),
+    pa.field("price", pa.float64(), nullable=False),
+    pa.field("qty", pa.float64(), nullable=False),
+    pa.field("is_buyer_maker", pa.bool_(), nullable=False),   # taker side "Sell"
+    pa.field("is_block_trade", pa.bool_()),
+    *_common_tail,
+])
+
+SCHEMAS = {"bbo": BBO, "trades": TRADES, "depth": DEPTH, "book": BOOK, "mark": MARK,
+           "liquidations": LIQUIDATIONS, "trades_bybit": TRADES_BYBIT}
