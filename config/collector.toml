@@ -1,0 +1,48 @@
+# Collector configuration.
+#
+# Binance routing, checked against the docs on 2 Dec 2026:
+#   * Spot: one combined-stream connection carries everything.
+#   * USD-M futures: since the 2026 routing change (legacy /ws and /stream paths retired
+#     23 Apr 2026), high-frequency book data (bookTicker, depth) is served on /public and
+#     trades (aggTrade, markPrice, forceOrder) on /market. A stream sent to the wrong
+#     route connects fine and then delivers nothing, so each route has its own connection
+#     and the silence watchdog below catches a stream that never arrives.
+
+data_dir = "data"
+log_dir = "logs"
+
+# Write buffered rows to a new Parquet part file this often. A crash loses at most this much.
+flush_interval_s = 60
+
+# Print and log per-stream message rates this often.
+stats_interval_s = 60
+
+# Reconnect if any stream on a connection is silent for this long (or never delivers
+# after connecting). BTCUSDT always has at least a few quotes and trades per minute.
+silence_timeout_s = 60
+
+# Binance closes every connection after 24 h. Reconnect before that, overlapping the new
+# connection with the old one so the seam leaves no gap (duplicates are dropped later
+# using update_id / agg_id).
+max_connection_age_s = 82800  # 23 h
+
+# Windows only: stop the PC from going to sleep while the collector runs.
+keep_awake = true
+
+[[connections]]
+name = "spot"
+venue = "binance_spot"
+url = "wss://stream.binance.com:9443/stream"
+streams = ["btcusdt@bookTicker", "btcusdt@aggTrade", "btcusdt@depth10@100ms"]
+
+[[connections]]
+name = "um_public"
+venue = "binance_um"
+url = "wss://fstream.binance.com/public/stream"
+streams = ["btcusdt@bookTicker", "btcusdt@depth10@100ms"]
+
+[[connections]]
+name = "um_market"
+venue = "binance_um"
+url = "wss://fstream.binance.com/market/stream"
+streams = ["btcusdt@aggTrade"]
