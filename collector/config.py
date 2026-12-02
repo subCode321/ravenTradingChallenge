@@ -24,10 +24,21 @@ class ConnectionConfig:
     url: str
     streams: tuple[str, ...]
     book: BookConfig | None = None
+    protocol: str = "binance"               # "binance" (streams in the URL) or "bybit" (subscribe message)
+    # Streams that are legitimately silent for long stretches (e.g. liquidations). They are
+    # excluded from the silence watchdog and from "healthy"; put them on a connection that
+    # also carries a steady stream, so a dead or mis-routed connection is still noticed.
+    sparse_streams: tuple[str, ...] = ()
 
     def full_url(self) -> str:
-        """Combined-stream URL: <base>?streams=a/b/c (Binance's documented format)."""
+        if self.protocol == "bybit":
+            return self.url
+        # Binance combined-stream URL: <base>?streams=a/b/c
         return f"{self.url}?streams={'/'.join(self.streams)}"
+
+    @property
+    def watched_streams(self) -> tuple[str, ...]:
+        return tuple(s for s in self.streams if s not in self.sparse_streams)
 
 
 @dataclass(frozen=True)
@@ -60,7 +71,15 @@ def load_settings(path: str | Path) -> Settings:
             if b.get("rule") not in ("spot", "futures"):
                 raise ValueError(f"connection {c['name']!r}: book.rule must be 'spot' or 'futures'")
             book = BookConfig(**b)
-        conns.append(ConnectionConfig(c["name"], c["venue"], c["url"], streams, book))
+        protocol = c.get("protocol", "binance")
+        if protocol not in ("binance", "bybit"):
+            raise ValueError(f"connection {c['name']!r}: protocol must be 'binance' or 'bybit'")
+        sparse = tuple(c.get("sparse_streams", ()))
+        if not set(sparse) <= set(streams):
+            raise ValueError(f"connection {c['name']!r}: sparse_streams must also be listed in streams")
+        if sparse and set(sparse) == set(streams):
+            raise ValueError(f"connection {c['name']!r}: needs at least one non-sparse stream to watch")
+        conns.append(ConnectionConfig(c["name"], c["venue"], c["url"], streams, book, protocol, sparse))
     if not conns:
         raise ValueError("config has no [[connections]]")
     names = [c.name for c in conns]

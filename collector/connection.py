@@ -25,7 +25,7 @@ from websockets.exceptions import InvalidStatus
 from .booktracker import BookTracker
 from .clock import now_us
 from .config import ConnectionConfig, Settings
-from .parsing import UnknownStream, parse_message, stream_kind
+from .parsing import UnknownStream, parse_bybit, parse_message, stream_kind
 from .stats import Stats
 from .writer import ParquetSink
 
@@ -43,12 +43,12 @@ class Session:
         self.stats = stats
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         self.conn_id = f"{cfg.name}-{stamp}-{generation}"
-        self.last_msg: dict[str, float | None] = {s: None for s in cfg.streams}
-        self.healthy = asyncio.Event()        # set once every stream has delivered
+        self.last_msg: dict[str, float | None] = {s: None for s in cfg.watched_streams}
+        self.healthy = asyncio.Event()        # set once every watched stream has delivered
         # Diff-depth streams feed a local order book instead of being written raw.
         # A new connection always starts a fresh book: after a reconnect it must resync.
         self.trackers: dict[str, BookTracker] = {}
-        for s in cfg.streams:
+        for s in (cfg.streams if cfg.protocol == "binance" else ()):
             symbol, kind = stream_kind(s)
             if kind == "book":
                 if cfg.book is None:
@@ -75,7 +75,12 @@ class Session:
             self._opened_at = time.monotonic()
             log.info("[%s] connected (%s)", self.conn_id, url)
             self.stats.event("connected", conn_id=self.conn_id, connection=self.cfg.name, url=url)
-            watchdog = asyncio.create_task(self._watchdog())
+            helpers = [asyncio.create_task(self._watchdog())]
+            if self.cfg.protocol == "bybit":
+                # Bybit: subscribe by message, and keep the connection alive with an
+                # application-level {"op": "ping"} every 20 s (Bybit's recommendation).
+                await ws.send(json.dumps({"op": "subscribe", "args": list(self.cfg.streams)}))
+                helpers.append(asyncio.create_task(self._bybit_ping(ws)))
             try:
                 async for raw in ws:
                     # Stamp receive time first, before any parsing (brief Appendix B).
@@ -83,9 +88,11 @@ class Session:
                     self.messages += 1
                     self._handle(raw, ts_local)
             finally:
-                watchdog.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await watchdog
+                for h in helpers:
+                    h.cancel()
+                for h in helpers:
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await h
                 # On a planned rotation the new connection's book is already valid and
                 # takes over, so the old one stops quietly instead of flagging invalid.
                 planned = self.close_reason == "planned rotation"
@@ -94,7 +101,41 @@ class Session:
                             mark_invalid=not planned)
         return self.close_reason or "closed by server"
 
+    async def _bybit_ping(self, ws) -> None:
+        while True:
+            await asyncio.sleep(20)
+            await ws.send(json.dumps({"op": "ping"}))
+
+    def _handle_bybit(self, raw: str | bytes, ts_local: int) -> None:
+        try:
+            msg = json.loads(raw)
+        except ValueError:
+            self.stats.parse_errors += 1
+            log.warning("[%s] unexpected message: %.200r", self.conn_id, raw)
+            return
+        if "topic" not in msg:
+            # Control message: subscribe ack or pong.
+            if msg.get("op") == "subscribe" and not msg.get("success", False):
+                reason = f"Bybit rejected the subscription: {msg.get('ret_msg')!r}"
+                log.error("[%s] %s", self.conn_id, reason)
+                self.stats.event("subscribe_failed", conn_id=self.conn_id, message=msg)
+                asyncio.get_running_loop().create_task(self.close(reason))
+            return
+        try:
+            rows = parse_bybit(msg, venue=self.cfg.venue, ts_local=ts_local,
+                               conn_id=self.conn_id, recv_seq=self.messages)
+        except (UnknownStream, KeyError, ValueError, TypeError, IndexError) as e:
+            self.stats.parse_errors += 1
+            log.warning("[%s] could not parse Bybit message (%r): %.200r", self.conn_id, e, msg)
+            return
+        for table, row in rows:
+            self.sink.add(table, row)
+        self._seen(msg["topic"])
+
     def _handle(self, raw: str | bytes, ts_local: int) -> None:
+        if self.cfg.protocol == "bybit":
+            self._handle_bybit(raw, ts_local)
+            return
         try:
             msg = json.loads(raw)
             stream, data = msg["stream"], msg["data"]
@@ -151,7 +192,7 @@ class Session:
 async def supervise(cfg: ConnectionConfig, settings: Settings, sink: ParquetSink,
                     stats: Stats, stop: asyncio.Event) -> None:
     """Keep one connection alive until `stop` is set."""
-    for s in cfg.streams:
+    for s in cfg.watched_streams:   # sparse streams appear in stats once they deliver
         stats.expect(cfg.venue, s)
 
     generation = 0

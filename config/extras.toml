@@ -1,0 +1,57 @@
+# Third collector process: optional data on top of the required BTCUSDT capture (brief §2.2
+# "up to you"). Runs in its own window so adding it never interrupts the main capture.
+#
+#   * BTC perp mark price, index price and funding (markPrice@1s)
+#   * BTC perp liquidations (forceOrder). A SAMPLE: Binance pushes at most one liquidation per
+#     symbol per second (the largest). Sparse by nature, so it rides on the mark-price
+#     connection and is exempt from the silence watchdog.
+#   * ETHUSDT spot + perp, same streams as BTC (cross-asset ideas)
+#   * Bybit BTCUSDT spot + linear perp: top of book and trades (cross-venue lead-lag, idea #4)
+
+data_dir = "data"
+log_dir = "logs/extras"
+flush_interval_s = 60
+stats_interval_s = 60
+silence_timeout_s = 60
+max_connection_age_s = 82800
+keep_awake = true
+
+# ---- Binance: mark price, funding, liquidations (USD-M /market route)
+
+[[connections]]
+name = "um_market_extras"
+venue = "binance_um"
+url = "wss://fstream.binance.com/market/stream"
+streams = ["btcusdt@markPrice@1s", "ethusdt@markPrice@1s",
+           "btcusdt@forceOrder", "ethusdt@forceOrder", "ethusdt@aggTrade"]
+sparse_streams = ["btcusdt@forceOrder", "ethusdt@forceOrder"]
+
+# ---- Binance: ETHUSDT, same as BTC
+
+[[connections]]
+name = "eth_spot"
+venue = "binance_spot"
+url = "wss://stream.binance.com:9443/stream"
+streams = ["ethusdt@bookTicker", "ethusdt@aggTrade", "ethusdt@depth10@100ms"]
+
+[[connections]]
+name = "eth_um_public"
+venue = "binance_um"
+url = "wss://fstream.binance.com/public/stream"
+streams = ["ethusdt@bookTicker", "ethusdt@depth10@100ms"]
+
+# ---- Bybit: BTCUSDT spot and linear perpetual (subscribe-by-message protocol)
+
+[[connections]]
+name = "bybit_spot"
+venue = "bybit_spot"
+protocol = "bybit"
+url = "wss://stream.bybit.com/v5/public/spot"
+streams = ["orderbook.1.BTCUSDT", "publicTrade.BTCUSDT"]
+
+[[connections]]
+name = "bybit_linear"
+venue = "bybit_linear"
+protocol = "bybit"
+url = "wss://stream.bybit.com/v5/public/linear"
+streams = ["orderbook.1.BTCUSDT", "publicTrade.BTCUSDT"]
