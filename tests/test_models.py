@@ -1,0 +1,49 @@
+"""Ridge and network share folds and scores; the network's settings are fixed; the 2x2 report reads both."""
+
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip("torch")
+
+from research import compare, nn, ridge  # noqa: E402
+from research.features import BASE, HANDMADE
+
+
+def _frame(n=6000, seed=0):
+    rng = np.random.default_rng(seed)
+    d = pd.DataFrame(rng.normal(size=(n, len(BASE) + len(HANDMADE))), columns=BASE + HANDMADE)
+    d["y5"] = 1.5 * (d.queue_imb ** 2 - 1) + rng.normal(scale=1.0, size=n)   # a curve with no straight-line part
+    d["y30"] = rng.normal(size=n)                                # nothing to find
+    d["t"] = np.arange(n)
+    return d
+
+
+def test_settings_are_fixed_and_distinct():
+    a, b = nn.settings(), nn.settings()
+    assert a == b and len(a) == 20
+    assert len({json.dumps(s, sort_keys=True) for s in a}) == 20
+
+
+def test_both_models_find_a_curved_signal_and_nothing_in_noise():
+    d = _frame()
+    r = ridge.evaluate(d, BASE, 5)
+    n = nn.evaluate(d, BASE, 5, nn.settings()[2:4], log=lambda *_: None)
+    best = lambda res: res["grid"][res["chosen"]]["mean_r2_zero"]
+    assert best(r) < 0.02 and best(n) > 0.3                      # a line can't see it; the network can
+    noise = ridge.evaluate(d, BASE, 30)
+    assert best(noise) < 0.01
+    assert [f["test_rows"] for f in r["folds"]] == [f["test_rows"] for f in n["folds"]]
+
+
+def test_compare_reads_results(tmp_path):
+    d = _frame(3000)
+    for h in (5, 30):
+        for key, m in compare.MODELS.items():
+            res = (ridge.evaluate(d, BASE, h) if key in "ab"
+                   else nn.evaluate(d, BASE, h, nn.settings()[:1], log=lambda *_: None))
+            (tmp_path / f"{m}_y{h}.json").write_text(json.dumps(res))
+    text = compare.run(tmp_path)
+    assert "5 s horizon" in text and "30 s horizon" in text and "Hypothesis" in text

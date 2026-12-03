@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+nn = ["torch>=2.2"]   # research.nn only: pip install -e ".[nn]"
 
 [tool.setuptools.packages.find]
 include = ["collector*", "research*"]

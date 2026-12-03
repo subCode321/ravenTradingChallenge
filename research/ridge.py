@@ -72,7 +72,9 @@ def summary_line(name: str, res: dict) -> str:
     r2 = [f["r2_zero"] * 100 for f in ch["folds"]]
     ic = [f["ic"] for f in ch["folds"]]
     da = [f["dir_acc_1bp"] for f in ch["folds"]]
-    return (f"{name:<10} alpha={ch['params']['alpha']:<10.3g} "
+    params = " ".join(f"{k}={v:.3g}" if isinstance(v, float) else f"{k}={v}"
+                      for k, v in ch["params"].items())
+    return (f"{name:<10} {params}\n{'':<10} "
             f"R2_zero % per fold: {' '.join(f'{v:6.2f}' for v in r2)}  mean {np.mean(r2):6.2f} | "
             f"IC mean {np.mean(ic):.3f} | dir acc (>1bp) mean {np.mean(da):.3f}")
 
