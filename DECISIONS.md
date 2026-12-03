@@ -122,3 +122,28 @@ The holdout is evaluated once, at the end, as the final check.
 15:00 UTC), early in the capture and well before the holdout: for each hour, a
 straight line, a curve and a queue-size interaction were fitted on one half and
 scored on the other half, with a purge between halves.
+
+## 2. When the capture ends, and where the holdout starts (3 Dec 2026, before any modelling)
+
+**The capture ends 6 Dec 2026, 13:30:00 UTC (19:00 IST).** That gives about 92.6
+hours from the start of the capture (2 Dec 16:55:28 UTC), comfortably above the
+72 hours the brief asks for, and leaves the evening of 6 Dec and the morning of 7 Dec
+for the final test and the write-up. Anything recorded after 13:30:00 is ignored by
+the research code, so the exact moment the collectors are switched off doesn't matter.
+
+**The holdout is 5 Dec 19:00:00 UTC to 6 Dec 13:30:00 UTC** (18.5 hours, 20.0% of
+the capture). The exact 20% point is 18:59:06; I rounded to the minute so the
+boundary is easy to read and check. It is fixed now, before any model exists, so I
+can't move it after seeing results.
+
+Rules that go with it:
+
+- Everything before 19:00:00 is the development period: the 5 walk-forward folds,
+  tuning and feature checks all happen inside it.
+- A development row is dropped if its target looks past 19:00:00 (the last 30 s for
+  the 30 s target, the last 5 s for the 5 s target), so no training label is taken
+  from holdout prices.
+- Holdout rows may use features computed from data before 19:00:00. That is past
+  information a live model would have, not leakage.
+- The holdout is scored once, after I write "freeze" in this file with the final
+  choice of models. The code refuses to load holdout rows unless asked explicitly.
