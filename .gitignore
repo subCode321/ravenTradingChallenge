@@ -24,3 +24,6 @@ Thumbs.db
 
 # Zipped samples made by scripts/make_sample.py
 sample_*.zip
+
+# Binance archive downloads (research/archive_check.py)
+archive/

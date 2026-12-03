@@ -2,7 +2,7 @@
 
 > Sample run on one hour (3 Dec 2026, 03:00-04:00 UTC) uploaded from the capture laptop. The full-capture report is `reports/data_quality.md`.
 
-_Generated 2026-12-03 04:07 UTC by `python -m research.quality` from `/home/claude/work/s03/data` and `/home/claude/work/s03/logs`._
+_Generated 2026-12-03 04:09 UTC by `python -m research.quality` from `data` and `logs`._
 
 ## 1. Coverage
 
