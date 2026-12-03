@@ -71,6 +71,9 @@ Every feature uses only data received up to the prediction time. Moves are in bp
 
 That is 19 base features.
 
+> **Correction (3 Dec, same day, before modelling):** the table lists 18 base
+> features, not 19. The count was a typo; no feature was added or removed.
+
 **Why several windows instead of one:** different traders react on different time
 scales, from algorithms in seconds to people over minutes. Rather than pick one window
 by testing several on the same data, which would flatter the winner, I give both models
