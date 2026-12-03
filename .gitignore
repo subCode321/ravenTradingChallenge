@@ -21,3 +21,6 @@ venv/
 Thumbs.db
 .vscode/
 .idea/
+
+# Zipped samples made by scripts/make_sample.py
+sample_*.zip
