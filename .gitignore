@@ -27,3 +27,6 @@ sample_*.zip
 
 # Binance archive downloads (research/archive_check.py)
 archive/
+
+# Exploration outputs made on the capture laptop
+reports/explore/
