@@ -1,0 +1,14 @@
+# Capture log
+
+Operational events during the live capture, written down as they happened. The
+data-quality report (`python -m research.quality`) measures the gaps; this log says why
+they happened. All times UTC.
+
+| When (UTC) | What happened | Effect on data |
+|---|---|---|
+| 2 Dec 16:52 | First collector run, from a folder inside OneDrive. Stopped after 3 min: OneDrive sync can lock files mid-write. Python 3.12's coarse Windows clock (15.6 ms) found on this run and fixed in code (precise Windows clock). | Those 3 minutes discarded. **Capture starts 2 Dec 16:55:28.** |
+| 2 Dec 17:52 | Local order-book process started (`config/book.toml`). | `book` table starts here. |
+| 2 Dec 17:56 | Extras process started (`config/extras.toml`): mark price, liquidations, ETHUSDT, Bybit. | Those tables start here. |
+| 2 Dec 18:54:20 – 18:54:59 | All three collectors stopped and restarted as background Windows tasks, so a closed terminal or a Windows restart can't stop them. | About 40 s gap in every table (planned). |
+| 3 Dec (whole night) | Data-quality check finds the laptop clock running slow, about −72 ms per hour, and about 0.7 s behind Binance by 03:00. Windows only syncs weekly by default. | No leakage: every stream uses the same clock. Receive-time latency is offset by the drift; see the report's clock section. |
+| 3 Dec 09:04:00 – 09:08:40 | Laptop lid closed by accident; the laptop slept. The collectors resumed on wake and the order books resynced on their own. Lid action then set to "Do nothing" when plugged in. | About 5 min gap in every table (unplanned). |
