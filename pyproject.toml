@@ -10,13 +10,16 @@ requires-python = ">=3.11"
 dependencies = [
     "websockets>=13",
     "pyarrow>=15",
+    "duckdb>=1.1",
+    "pandas>=2.2",
+    "numpy>=1.26",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]
-include = ["collector*"]
+include = ["collector*", "research*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

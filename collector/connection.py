@@ -87,6 +87,10 @@ class Session:
                     ts_local = now_us()
                     self.messages += 1
                     self._handle(raw, ts_local)
+            except asyncio.CancelledError:
+                # Ctrl+C / process stop: say so, rather than blaming the server.
+                self.close_reason = self.close_reason or "process shutdown"
+                raise
             finally:
                 for h in helpers:
                     h.cancel()
