@@ -47,3 +47,25 @@ def test_compare_reads_results(tmp_path):
             (tmp_path / f"{m}_y{h}.json").write_text(json.dumps(res))
     text = compare.run(tmp_path)
     assert "5 s horizon" in text and "30 s horizon" in text and "Hypothesis" in text
+
+
+def test_deep_families_run_and_score_identical_rows():
+    from research import deep
+    d = _frame(2500)
+    d["t"] = np.arange(len(d))
+    tiny = {"mlp_gelu": {"layers": 1, "width": 8, "dropout": 0.4, "lr": 3e-3},
+            "rnn": {"cell": "lstm", "seq_len": 10, "hidden": 8, "layers": 2, "dropout": 0.2, "lr": 3e-3},
+            "transformer": {"seq_len": 10, "d_model": 16, "heads": 2, "layers": 1, "dropout": 0.1, "lr": 3e-3}}
+    tests = []
+    for fam, cfg in tiny.items():
+        r = deep.evaluate(d, fam, 5, [cfg], log=lambda *_: None)
+        assert np.isfinite(r["grid"][0]["mean_r2_zero"])
+        tests.append([f["test_rows"] for f in r["folds"]])
+    assert tests[0] == tests[1] == tests[2]
+    assert len(deep.settings("rnn")) == len(deep.settings("transformer")) == 20
+
+
+def test_sequence_rows_need_a_gap_free_history():
+    from research.deep import sequence_ok
+    t = np.array([0, 1, 2, 3, 10, 11, 12, 13, 14])
+    assert sequence_ok(t, 3).tolist() == [False, False, True, True, False, False, True, True, True]

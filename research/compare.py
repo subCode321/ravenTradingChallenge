@@ -90,7 +90,36 @@ def run(results_dir: Path) -> str:
                         + f"; (d) − (b) {db['mean']:+.2f} ± {db['se']:.2f} pp, wins {db['wins']}/5"
                         + (" (the best network does not beat the best ridge)" if db["mean"] <= 0 or db["noise"] else "") + ".")
     lines += ["## Checks written in DECISIONS.md before modelling", ""] + verdicts + [""]
+    lines += exploratory(results_dir)
     return "\n".join(lines)
+
+
+def exploratory(results_dir: Path) -> list[str]:
+    """DECISIONS 3: each extra family against network (d). Counts as beating it only with
+    at least 4 of 5 fold wins and a mean gain larger than its standard error."""
+    out = []
+    for h in HORIZONS:
+        files = sorted(results_dir.glob(f"deep_*_y{h}.json"))
+        ref_path = results_dir / f"nn_d_y{h}.json"
+        if not files or not ref_path.exists():
+            continue
+        ref = json.loads(ref_path.read_text())
+        out += [f"## Exploratory families vs network (d), {h} s (DECISIONS 3)", "",
+                "| Family | Chosen setting | Per fold (R² %) | Mean | vs (d): wins | Mean gain ± s.e. | Beats (d)? |",
+                "|---|---|---|---|---|---|---|"]
+        rows = []
+        for f in files:
+            r = json.loads(f.read_text())
+            s = diff({"x": r, "y": ref}, "x", "y")
+            per = chosen_folds(r) * 100
+            ok = s["wins"] >= 4 and s["mean"] > s["se"]
+            rows.append((per.mean(), f"| {f.stem[5:-len(f'_y{h}')]} | {r['grid'][r['chosen']]['params']} | "
+                         + " ".join(f"{v:.2f}" for v in per) + f" | **{per.mean():.2f}** | {s['wins']}/5 | "
+                         + f"{s['mean']:+.2f} ± {s['se']:.2f} | {'yes' if ok else 'no'} |"))
+        out += [r for _, r in sorted(rows, reverse=True)]
+        d_mean = chosen_folds(ref).mean() * 100
+        out += ["", f"Network (d) for reference: mean {d_mean:.2f}%.", ""]
+    return out
 
 
 def main(argv: list[str] | None = None) -> None:
