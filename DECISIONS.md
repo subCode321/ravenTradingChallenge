@@ -228,3 +228,24 @@ imbalance, depth imbalance, the cubed term and imbalance-per-movement.
 
 (e) and (f) will be scored on the holdout alongside the models named in the
 Freeze entry.
+
+## 6. Calm/busy regime buckets, added after the entry 5 results (5 Dec 2026)
+
+My hypothesis says the queue-imbalance effect depends on how calm the market is, and the
+fold results show the models fail when they move from calm hours to busy ones. The only
+calmness input so far is `vol_30`, which looks back just 30 seconds, while the calm and
+busy periods last hours. This entry tests whether a slow regime measure helps. It is
+exploratory, like entries 3–5.
+
+- **Regime measure (past data only):** `rv_15m` and `rv_60m`, the square root of the
+  average of `vol_30`² over the last 15 and 60 minutes of rows (bp per 30 s).
+- **Buckets:** calm / normal / busy = terciles of `rv_15m`, with the cut-offs set from
+  each fold's training rows only.
+- **Three tests, each against its own version without regimes:**
+  - **(f) per bucket** vs (f): a separate queue-imbalance cubic for each bucket.
+  - **Ridge (b) + regime** vs ridge (b): adds the two bucket dummies and their products
+    with queue imbalance and its cube; the same 20 penalties.
+  - **tanh network + regime** vs the tanh network (entry 3): adds `log rv_15m` and
+    `log rv_60m` as inputs and lets the network form its own buckets; the same 20 settings.
+- **Rule:** a regime version counts as better only with at least 4 of 5 fold wins and a
+  mean gain larger than its standard error. Same folds, rows and scores as everything else.
