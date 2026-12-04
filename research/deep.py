@@ -16,6 +16,9 @@ Families
 - mlp_<act>: the feed-forward network of research.nn with activation <act> and dropout up to 0.5.
 - rnn: a GRU or LSTM reading the last L seconds of feature vectors (L = 10, 30 or 60).
 - transformer: a small Transformer encoder over the same last-L-seconds sequence.
+- rnn_raw, transformer_raw (DECISIONS 4): the same two models and the same 20 settings, but
+  each second's input is only the raw 1-second returns of spot, Binance perp and Bybit perp,
+  plus queue imbalance: no engineered windows.
 Sequence models only use a row if all L seconds before it are present (no gap inside).
 
 Results: reports/results/deep_<family>_y<h>.json, same format as ridge and nn.
@@ -36,7 +39,7 @@ import pandas as pd
 import torch
 from torch import nn
 
-from .features import BASE, HANDMADE
+from .features import BASE, HANDMADE, RAW
 from .metrics import score
 from .split import HORIZONS, MAX_SEQ_S, load_dev, walk_forward
 
@@ -59,12 +62,21 @@ GRIDS["rnn"] = {"cell": ["gru", "lstm"], "seq_len": [10, 30, 60], "hidden": [16,
                 "layers": [1, 2], "dropout": [0.0, 0.2, 0.4], "lr": [3e-4, 1e-3]}
 GRIDS["transformer"] = {"seq_len": [10, 30, 60], "d_model": [16, 32, 64], "heads": [2, 4],
                         "layers": [1, 2], "dropout": [0.1, 0.3, 0.5], "lr": [3e-4, 1e-3]}
+# DECISIONS 4: the same sequence models on raw 1-second returns + queue imbalance only.
+# They reuse the grid *and the exact 20 settings* of their engineered-feature twin.
+GRIDS["rnn_raw"] = GRIDS["rnn"]
+GRIDS["transformer_raw"] = GRIDS["transformer"]
+
+
+def family_features(family: str) -> list[str]:
+    return RAW if family.endswith("_raw") else FEATURES
 
 
 def settings(family: str, n: int = N_SETTINGS) -> list[dict]:
     grid = GRIDS[family]
     allc = [dict(zip(grid, v)) for v in itertools.product(*grid.values())]
-    seed = 2026 + sum(map(ord, family))                  # fixed, different per family
+    base = family.removesuffix("_raw")                   # *_raw twins draw the same settings
+    seed = 2026 + sum(map(ord, base))                    # fixed, different per family
     pick = np.random.default_rng(seed).choice(len(allc), size=min(n, len(allc)), replace=False)
     return [allc[i] for i in sorted(pick)]
 
@@ -125,9 +137,9 @@ class Transformer(nn.Module):
 def make_model(family: str, n_in: int, cfg: dict, bias0: float) -> nn.Module:
     if family.startswith("mlp_"):
         return MLP(n_in, cfg, family[4:], bias0)
-    if family == "rnn":
+    if family in ("rnn", "rnn_raw"):
         return RNN(n_in, cfg, bias0)
-    if family == "transformer":
+    if family in ("transformer", "transformer_raw"):
         return Transformer(n_in, cfg, bias0)
     raise ValueError(family)
 
@@ -206,7 +218,8 @@ def train_and_predict(family, cfg, F, y, t, rows_tr, rows_te, horizon, seed):
 
 def evaluate(df: pd.DataFrame, family: str, horizon: int, cfgs: list[dict], log=print) -> dict:
     d = df.sort_values("t").reset_index(drop=True)
-    F = d[FEATURES].to_numpy(np.float64)
+    feats = family_features(family)
+    F = d[feats].to_numpy(np.float64)
     y = d[f"y{horizon}"].to_numpy(np.float64)
     t = d["t"].to_numpy()
 
@@ -232,7 +245,7 @@ def evaluate(df: pd.DataFrame, family: str, horizon: int, cfgs: list[dict], log=
                   "test_from_utc": str(pd.Timestamp(t[te[0]], unit="s")),
                   "test_to_utc": str(pd.Timestamp(t[te[-1]], unit="s"))}
                  for k, (tr, te) in enumerate(folds, 1)]
-    return {"model": f"deep_{family}", "horizon": horizon, "features": FEATURES,
+    return {"model": f"deep_{family}", "horizon": horizon, "features": feats,
             "folds": fold_info, "grid": grid, "chosen": best}
 
 

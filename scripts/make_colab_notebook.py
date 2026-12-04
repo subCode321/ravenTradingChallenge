@@ -23,10 +23,10 @@ def code(text):
 
 cells = [
     md("""
-# Raven challenge: RNN and Transformer families on a GPU
+# Raven challenge: sequence-model families on a GPU
 
-Runs `research.deep` (DECISIONS.md, entry 3) for the `rnn` and `transformer` families,
-20 settings each, both horizons, on the development features only.
+Runs `research.deep` (DECISIONS.md, entries 3 and 4) for the families listed in the run
+cells below, 20 settings each, both horizons, on the development features only.
 
 1. **Runtime → Change runtime type → T4 GPU** (or any GPU).
 2. Put `features_dev.parquet` in a Google Drive folder called `raven` (My Drive/raven).
@@ -47,7 +47,9 @@ import torch; print('GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_avail
 ]
 for m in MODULES:
     cells.append(code(f"%%writefile research/{m}\n" + (ROOT / "research" / m).read_text(encoding="utf-8")))
-for fam in ("rnn", "transformer"):
+import sys
+FAMILIES = sys.argv[1:] or ["rnn", "transformer"]
+for fam in FAMILIES:
     for h in (5, 30):
         cells.append(code(f"!python -m research.deep --family {fam} --horizons {h} "
                           f"--features \"$DIR\" --out \"$DIR/results\""))
@@ -56,6 +58,6 @@ cells.append(code("!ls -la \"$DIR/results\""))
 nb = {"cells": cells, "metadata": {"accelerator": "GPU", "colab": {"provenance": []},
                                     "kernelspec": {"name": "python3", "display_name": "Python 3"}},
       "nbformat": 4, "nbformat_minor": 5}
-out = ROOT / "notebooks" / "colab_deep.ipynb"
+out = ROOT / "notebooks" / ("colab_deep.ipynb" if FAMILIES == ["rnn", "transformer"] else f"colab_{'_'.join(FAMILIES)}.ipynb")
 out.write_text(json.dumps(nb, indent=1), encoding="utf-8")
 print(f"wrote {out}")

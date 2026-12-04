@@ -93,6 +93,13 @@ def test_features_do_not_peek(tmp_path):
     pd.testing.assert_frame_equal(a, b)
 
 
+def test_spot_one_second_return(tmp_path):
+    _market(tmp_path)
+    g = F.build_grid(F.per_second(connect(tmp_path)[0], T0, T0 + 400))
+    five = g.spot_move_1.rolling(5).sum().dropna()          # five 1 s returns add up to the 5 s move
+    assert len(five) > 300 and np.allclose(five, g.spot_move_5.loc[five.index], atol=1e-9)
+
+
 def test_duplicates_from_overlapping_connections_change_nothing(tmp_path):
     _market(tmp_path / "clean", seed=1)
     _market(tmp_path / "dup", seed=1, dup=True)
@@ -114,7 +121,7 @@ def test_gap_blocks_rows_for_300_seconds():
 def test_split_keeps_holdout_out_of_development(tmp_path):
     h0 = S.HOLDOUT_START_S
     idx = pd.RangeIndex(h0 - 100, h0 + 100, name="t")
-    g = pd.DataFrame({c: 0.1 for c in F.BASE + F.HANDMADE + F.TARGETS}, index=idx)
+    g = pd.DataFrame({c: 0.1 for c in F.BASE + F.HANDMADE + ["spot_move_1"] + F.TARGETS}, index=idx)
     g["history_ok"] = True
     dev, hold = F.split_and_write(g, tmp_path)
     assert dev.index.max() < h0 <= hold.index.min()

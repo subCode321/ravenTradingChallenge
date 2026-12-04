@@ -14,7 +14,7 @@ from research.features import BASE, HANDMADE
 
 def _frame(n=6000, seed=0):
     rng = np.random.default_rng(seed)
-    d = pd.DataFrame(rng.normal(size=(n, len(BASE) + len(HANDMADE))), columns=BASE + HANDMADE)
+    d = pd.DataFrame(rng.normal(size=(n, len(BASE) + len(HANDMADE) + 1)), columns=BASE + HANDMADE + ["spot_move_1"])
     d["y5"] = 1.5 * (d.queue_imb ** 2 - 1) + rng.normal(scale=1.0, size=n)   # a curve with no straight-line part
     d["y30"] = rng.normal(size=n)                                # nothing to find
     d["t"] = np.arange(n)
@@ -69,3 +69,14 @@ def test_sequence_rows_need_a_gap_free_history():
     from research.deep import sequence_ok
     t = np.array([0, 1, 2, 3, 10, 11, 12, 13, 14])
     assert sequence_ok(t, 3).tolist() == [False, False, True, True, False, False, True, True, True]
+
+
+def test_raw_twins_use_raw_inputs_and_the_same_settings():
+    from research import deep
+    from research.features import RAW
+    assert deep.settings("rnn_raw") == deep.settings("rnn")
+    assert deep.settings("transformer_raw") == deep.settings("transformer")
+    d = _frame(1500)
+    cfg = {"cell": "gru", "seq_len": 10, "hidden": 8, "layers": 1, "dropout": 0.0, "lr": 3e-3}
+    r = deep.evaluate(d, "rnn_raw", 5, [cfg], log=lambda *_: None)
+    assert r["features"] == RAW and np.isfinite(r["grid"][0]["mean_r2_zero"])

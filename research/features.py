@@ -53,6 +53,8 @@ BASE = [
     "vol_30",
 ]
 HANDMADE = ["queue_imb_cubed", "imb_per_move"]
+# Raw per-second inputs for the sequence models of DECISIONS 4 (not model features in (a)-(d)).
+RAW = ["spot_move_1", "perp_move_1", "bybit_move_1", "queue_imb"]
 TARGETS = [f"y{h}" for h in HORIZONS]
 
 
@@ -178,6 +180,7 @@ def build_grid(sec: pd.DataFrame) -> pd.DataFrame:
         g[f"ts_zscore_{w}"] = (log_mid - log_mid.rolling(w).mean()) / sd
 
     g["vol_30"] = np.sqrt((one_s ** 2).rolling(30).sum())
+    g["spot_move_1"] = one_s
 
     g["queue_imb_cubed"] = g.queue_imb ** 3
     g["imb_per_move"] = g.queue_imb / (1 + g.vol_30)
@@ -196,7 +199,7 @@ def build_grid(sec: pd.DataFrame) -> pd.DataFrame:
 # --------------------------------------------------------------------------- 3. split and write
 
 def split_and_write(g: pd.DataFrame, out: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
-    cols = BASE + HANDMADE + TARGETS
+    cols = BASE + HANDMADE + ["spot_move_1"] + TARGETS
     g = g[g.history_ok & (g.index <= CAPTURE_END_S)][cols].astype("float32")
     g = g.dropna(subset=BASE + HANDMADE)
     g.index = g.index.astype("int64")

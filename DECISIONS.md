@@ -178,3 +178,21 @@ Rules, fixed before running them:
 - Attention weights are not used as evidence of how features relate. That question is
   answered with permutation importance on the chosen model.
 - Which models are scored on the holdout is fixed in the Freeze entry, before scoring.
+
+## 4. Sequence models on raw returns, added after the entry-3 results (4 Dec 2026)
+
+The entry-3 RNN and Transformer read sequences of my engineered features. To test whether
+a sequence model can learn its own features, or whether my hand-built windows are doing
+the work, I re-run both on **raw inputs only**. This is exploratory, like entry 3.
+
+- **Inputs, per second of look-back:** the 1-second log returns of spot, Binance perp and
+  Bybit perp, plus queue imbalance. No windows, z-scores, order flow or hand-made terms.
+  (`spot_move_1` is added to the feature file for this; no other model uses it.)
+- **Everything else is identical to the entry-3 twins:** the same 20 settings
+  (look-back 10, 30 or 60 s), folds, test rows, early stopping and scores. The feature
+  file is rebuilt with the same end time as before (3 Dec 18:24:29 UTC), so the rows match.
+- **Reading the result:** if the raw-input models match their engineered twins, the
+  networks can find the signal on their own. If they fall clearly short, the engineered
+  windows (especially the 300 s ones, which a 60 s look-back cannot see) are carrying it.
+  Same rule as entry 3: a difference counts only with 4 of 5 fold wins and a mean
+  difference larger than its standard error.
