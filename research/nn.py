@@ -39,7 +39,7 @@ from torch import nn
 
 from .features import BASE, HANDMADE
 from .metrics import score
-from .split import HORIZONS, load_dev, walk_forward
+from .split import HORIZONS, load_dev, usable_rows, walk_forward
 
 GRID = {
     "layers": [1, 2, 3],
@@ -130,7 +130,7 @@ def predict(model, prep, X) -> np.ndarray:
 
 
 def evaluate(df: pd.DataFrame, features: list[str], horizon: int, cfgs: list[dict], log=print) -> dict:
-    d = df.dropna(subset=[f"y{horizon}"]).sort_values("t")
+    d = usable_rows(df, horizon)
     X = d[features].to_numpy(np.float64)
     y = d[f"y{horizon}"].to_numpy(np.float64)
     t = d["t"].to_numpy()

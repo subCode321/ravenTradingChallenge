@@ -150,3 +150,31 @@ Rules that go with it:
   information a live model would have, not leakage.
 - The holdout is scored once, after I write "freeze" in this file with the final
   choice of models. The code refuses to load holdout rows unless asked explicitly.
+
+## 3. Extra model families, added after the first fold results (4 Dec 2026)
+
+After seeing the first fold results of (a)–(d) on about 24 hours of data, I decided to
+try more network designs. They are **exploratory**: the test in entry 1 is unchanged and
+stays the main result.
+
+- **Other activations and more dropout:** the same feed-forward network with ReLU,
+  LeakyReLU, GELU, ELU, SiLU or tanh, and dropout up to 0.5 (six families).
+- **RNN:** a GRU or LSTM reading the feature vectors of the last 10, 30 or 60 seconds.
+  The data is a time series, so a model that sees the sequence might find more than the
+  fixed windows I engineered.
+- **Transformer:** a small Transformer encoder over the same last-10/30/60-second sequence.
+
+Rules, fixed before running them:
+
+- Each family gets 20 settings, drawn once from its grid with a fixed seed: the same
+  budget as ridge. Features: base + hand-made terms (the set of the best ridge, (b)).
+  Same folds, scores and early-stopping rule as the networks in entry 1.
+- Trying more families makes the best one look better by luck. So a new family counts as
+  beating network (d) only if it wins in at least 4 of 5 folds **and** its mean gain is
+  larger than its standard error.
+- To score every model on identical rows, all models (ridge and networks included) now
+  skip rows without 60 s of gap-free history before them: 177 of 86,830 rows (0.2%).
+  (a)–(d) were re-run on these rows.
+- Attention weights are not used as evidence of how features relate. That question is
+  answered with permutation importance on the chosen model.
+- Which models are scored on the holdout is fixed in the Freeze entry, before scoring.

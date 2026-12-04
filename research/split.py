@@ -52,6 +52,20 @@ def load_holdout(features_dir: str | Path, decisions: str | Path = "DECISIONS.md
     return pd.read_parquet(Path(features_dir) / HOLDOUT_FILE)
 
 
+MAX_SEQ_S = 60   # longest look-back of the sequence models (research.deep)
+
+
+def usable_rows(df: pd.DataFrame, horizon: int, seq_len: int = MAX_SEQ_S) -> pd.DataFrame:
+    """Rows every model is scored on: sorted by time, with a target, and with the seq_len
+    seconds up to t all present (so sequence models and row models see identical rows)."""
+    d = df.sort_values("t").reset_index(drop=True)
+    t = d["t"].to_numpy()
+    ok = np.zeros(len(t), bool)
+    if len(t) >= seq_len:
+        ok[seq_len - 1:] = (t[seq_len - 1:] - t[: len(t) - seq_len + 1]) == seq_len - 1
+    return d[ok & d[f"y{horizon}"].notna().to_numpy()]
+
+
 def walk_forward(t: np.ndarray, horizon: int, n_folds: int = N_FOLDS) -> list[tuple[np.ndarray, np.ndarray]]:
     """Expanding-window folds over the development rows, in time order.
 

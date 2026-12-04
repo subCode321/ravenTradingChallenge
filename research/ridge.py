@@ -24,7 +24,7 @@ import pandas as pd
 
 from .features import BASE, HANDMADE
 from .metrics import score
-from .split import HORIZONS, load_dev, walk_forward
+from .split import HORIZONS, load_dev, usable_rows, walk_forward
 
 ALPHAS = np.logspace(-2, 7, 20)
 FEATURE_SETS = {"a": BASE, "b": BASE + HANDMADE}
@@ -42,7 +42,7 @@ def fit_path(X: np.ndarray, y: np.ndarray, alphas=ALPHAS):
 
 
 def evaluate(df: pd.DataFrame, features: list[str], horizon: int) -> dict:
-    d = df.dropna(subset=[f"y{horizon}"]).sort_values("t")
+    d = usable_rows(df, horizon)
     X = d[features].to_numpy(np.float64)
     y = d[f"y{horizon}"].to_numpy(np.float64)
     t = d["t"].to_numpy()
