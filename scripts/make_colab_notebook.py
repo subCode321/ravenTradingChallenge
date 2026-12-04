@@ -41,7 +41,9 @@ DIR = '/content/drive/MyDrive/raven'
 import os
 assert os.path.exists(f'{DIR}/features_dev.parquet'), 'put features_dev.parquet in My Drive/raven first'
 !pip -q install duckdb
-import torch; print('GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'NONE - switch the runtime to GPU')
+import torch
+assert torch.cuda.is_available(), 'No GPU: Runtime > Change runtime type > T4 GPU, then Run all again'
+print('GPU:', torch.cuda.get_device_name(0))
 """),
     code("!mkdir -p research"),
 ]
@@ -54,6 +56,14 @@ for fam in FAMILIES:
         cells.append(code(f"!python -m research.deep --family {fam} --horizons {h} "
                           f"--features \"$DIR\" --out \"$DIR/results\""))
 cells.append(code("!ls -la \"$DIR/results\""))
+if any(f.endswith("_raw") for f in FAMILIES):
+    cells.insert(2, code("""
+import pandas as pd
+cols = pd.read_parquet(f'{DIR}/features_dev.parquet').columns
+assert 'spot_move_1' in cols, ('features_dev.parquet in My Drive/raven is the OLD file: rebuild it on the laptop '
+                               '(git pull; python -m research.features --end 1796322269) and replace it in Drive')
+print('features file OK')
+"""))
 
 nb = {"cells": cells, "metadata": {"accelerator": "GPU", "colab": {"provenance": []},
                                     "kernelspec": {"name": "python3", "display_name": "Python 3"}},
