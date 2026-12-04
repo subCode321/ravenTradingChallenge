@@ -169,8 +169,10 @@ def sequence_ok(t: np.ndarray, seq_len: int) -> np.ndarray:
 
 # --------------------------------------------------------------------------- training
 
-def train_and_predict(family, cfg, F, y, t, rows_tr, rows_te, horizon, seed):
-    """rows_* are positions into F (all development rows, time-ordered) that have a target."""
+def train_and_predict(family, cfg, F, y, t, rows_tr, rows_te, horizon, seed, return_predictor=False):
+    """rows_* are positions into F (all development rows, time-ordered) that have a target.
+    With return_predictor, also returns f(F_new) -> predictions at rows_te computed from a
+    modified copy of F (used for permutation importance)."""
     n_val = int(len(rows_tr) * VAL_SHARE)
     val = rows_tr[-n_val:]
     fit = rows_tr[: len(rows_tr) - n_val]
@@ -212,8 +214,17 @@ def train_and_predict(family, cfg, F, y, t, rows_tr, rows_te, horizon, seed):
             if bad >= PATIENCE:
                 break
     model.load_state_dict(best_state)
-    pred = predict(torch.from_numpy(rows_te).to(DEVICE)).cpu().numpy().astype(np.float64)
-    return pred, {"epochs": epochs, "val_mse": best}
+    rows_te_t = torch.from_numpy(rows_te).to(DEVICE)
+    pred = predict(rows_te_t).cpu().numpy().astype(np.float64)
+    if not return_predictor:
+        return pred, {"epochs": epochs, "val_mse": best}
+
+    def predictor(F_new):
+        other = Inputs(F_new, mu, sd, cfg.get("seq_len"))
+        model.eval()
+        with torch.no_grad():
+            return torch.cat([model(other(p)) for p in rows_te_t.split(4096)]).cpu().numpy().astype(np.float64)
+    return pred, {"epochs": epochs, "val_mse": best}, predictor
 
 
 def evaluate(df: pd.DataFrame, family: str, horizon: int, cfgs: list[dict], log=print) -> dict:

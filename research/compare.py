@@ -20,8 +20,10 @@ import numpy as np
 from .split import HORIZONS
 
 MODELS = {"a": "ridge_a", "b": "ridge_b", "c": "nn_c", "d": "nn_d"}
+REFS = {"e": "ref_e", "f": "ref_f"}                    # DECISIONS 5, optional
 LABEL = {"a": "(a) ridge, base", "b": "(b) ridge, base + hand-made",
-         "c": "(c) network, base", "d": "(d) network, base + hand-made"}
+         "c": "(c) network, base", "d": "(d) network, base + hand-made",
+         "e": "(e) queue imbalance, line", "f": "(f) queue imbalance, curve"}
 
 
 def chosen_folds(res: dict, key: str = "r2_zero") -> np.ndarray:
@@ -53,10 +55,13 @@ def run(results_dir: Path) -> str:
         except FileNotFoundError as e:
             lines.append(f"_{h} s: missing {e.filename}_\n")
             continue
+        for k, m in REFS.items():
+            if (results_dir / f"{m}_y{h}.json").exists():
+                r[k] = json.loads((results_dir / f"{m}_y{h}.json").read_text())
         lines += [f"## {h} s horizon", "",
                   "| Model | Fold 1 | Fold 2 | Fold 3 | Fold 4 | Fold 5 | Mean | IC | Dir. acc. >1 bp |",
                   "|---|---|---|---|---|---|---|---|---|"]
-        for k in MODELS:
+        for k in r:
             f = chosen_folds(r[k]) * 100
             ic = chosen_folds(r[k], "ic").mean()
             da = chosen_folds(r[k], "dir_acc_1bp").mean()
@@ -64,13 +69,15 @@ def run(results_dir: Path) -> str:
                          + f" | **{f.mean():.2f}** | {ic:.3f} | {da:.3f} |")
         lines += ["", "Differences in R² (percentage points), fold by fold:", "",
                   "| Comparison | Per fold | Wins | Mean ± s.e. | |", "|---|---|---|---|---|"]
-        s = {p: diff(r, *p) for p in (("c", "a"), ("d", "b"), ("c", "b"), ("d", "a"), ("b", "a"))}
+        pairs = [("c", "a"), ("d", "b"), ("c", "b"), ("d", "a"), ("b", "a")]
+        pairs += [p for p in (("c", "f"), ("d", "f"), ("f", "e")) if p[1] in r and p[0] in r]
+        s = {p: diff(r, *p) for p in pairs}
         for (x, y), v in s.items():
             lines.append(fmt_diff(f"{x} − {y}", v))
         lines.append("")
         gains[h] = s
         lines += ["Chosen settings: " + "; ".join(
-            f"{k}: {r[k]['grid'][r[k]['chosen']]['params']}" for k in MODELS), ""]
+            f"{k}: {r[k]['grid'][r[k]['chosen']]['params']}" for k in r), ""]
 
     if 5 in gains:
         g = gains[5][("c", "a")]
@@ -104,18 +111,28 @@ def exploratory(results_dir: Path) -> list[str]:
         if not files or not ref_path.exists():
             continue
         ref = json.loads(ref_path.read_text())
-        out += [f"## Exploratory families vs network (d), {h} s (DECISIONS 3)", "",
-                "| Family | Chosen setting | Per fold (R² %) | Mean | vs (d): wins | Mean gain ± s.e. | Beats (d)? |",
-                "|---|---|---|---|---|---|---|"]
+        f_path = results_dir / f"ref_f_y{h}.json"
+        ref_f = json.loads(f_path.read_text()) if f_path.exists() else None
+        out += [f"## Exploratory families vs network (d) and the one-input curve (f), {h} s (DECISIONS 3, 5)", "",
+                "| Family | Chosen setting | Per fold (R² %) | Mean | vs (d): wins | Mean gain ± s.e. | Beats (d)? "
+                "| vs (f): wins | Mean gain ± s.e. | Beats (f)? |",
+                "|---|---|---|---|---|---|---|---|---|---|"]
         rows = []
         for f in files:
             r = json.loads(f.read_text())
             s = diff({"x": r, "y": ref}, "x", "y")
             per = chosen_folds(r) * 100
             ok = s["wins"] >= 4 and s["mean"] > s["se"]
-            rows.append((per.mean(), f"| {f.stem[5:-len(f'_y{h}')]} | {r['grid'][r['chosen']]['params']} | "
-                         + " ".join(f"{v:.2f}" for v in per) + f" | **{per.mean():.2f}** | {s['wins']}/5 | "
-                         + f"{s['mean']:+.2f} ± {s['se']:.2f} | {'yes' if ok else 'no'} |"))
+            row = (f"| {f.stem[5:-len(f'_y{h}')]} | {r['grid'][r['chosen']]['params']} | "
+                   + " ".join(f"{v:.2f}" for v in per) + f" | **{per.mean():.2f}** | {s['wins']}/5 | "
+                   + f"{s['mean']:+.2f} ± {s['se']:.2f} | {'yes' if ok else 'no'} |")
+            if ref_f is not None:
+                sf = diff({"x": r, "y": ref_f}, "x", "y")
+                okf = sf["wins"] >= 4 and sf["mean"] > sf["se"]
+                row += f" {sf['wins']}/5 | {sf['mean']:+.2f} ± {sf['se']:.2f} | {'yes' if okf else 'no'} |"
+            else:
+                row += " | | |"
+            rows.append((per.mean(), row))
         out += [r for _, r in sorted(rows, reverse=True)]
         d_mean = chosen_folds(ref).mean() * 100
         out += ["", f"Network (d) for reference: mean {d_mean:.2f}%.", ""]

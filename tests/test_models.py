@@ -80,3 +80,21 @@ def test_raw_twins_use_raw_inputs_and_the_same_settings():
     cfg = {"cell": "gru", "seq_len": 10, "hidden": 8, "layers": 1, "dropout": 0.0, "lr": 3e-3}
     r = deep.evaluate(d, "rnn_raw", 5, [cfg], log=lambda *_: None)
     assert r["features"] == RAW and np.isfinite(r["grid"][0]["mean_r2_zero"])
+
+
+def test_reference_models_and_importance_find_the_one_input_that_matters():
+    from research import importance, reference
+    from research.features import BASE, HANDMADE
+    d = _frame(4000)
+    d["y5"] = 2 * d.queue_imb + np.random.default_rng(1).normal(size=len(d))
+    e = reference.evaluate(d, "e", 5)
+    assert e["grid"][0]["mean_r2_zero"] > 0.4
+    feats = BASE + HANDMADE
+    X = d[feats].to_numpy(float)
+    te = np.arange(3000, 4000)
+    beta = np.zeros(len(feats)); beta[feats.index("queue_imb")] = 2.0
+    drops = importance._shuffle_scores(X, te, d.y5.to_numpy()[te], lambda Xf: Xf[te] @ beta,
+                                       np.random.default_rng(0))
+    top = max((k for k in drops if k != "_base"), key=lambda k: np.mean(drops[k]))
+    assert top in ("queue_imb", "imbalance group")
+    assert abs(np.mean(drops["vol_30"])) < 1e-9
