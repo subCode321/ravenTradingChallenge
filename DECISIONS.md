@@ -196,3 +196,35 @@ the work, I re-run both on **raw inputs only**. This is exploratory, like entry 
   windows (especially the 300 s ones, which a 60 s look-back cannot see) are carrying it.
   Same rule as entry 3: a difference counts only with 4 of 5 fold wins and a mean
   difference larger than its standard error.
+
+## 5. Two one-input comparison models, added after the entry 3–4 results (5 Dec 2026)
+
+While checking the fold results I fitted the simplest possible models, using
+queue imbalance alone, and they did as well as the best networks. They are now
+the reference that everything else has to beat, so I'm naming them here, before
+the full-data re-run and before the holdout.
+
+- **(e) Queue-imbalance line:** predicted move = a + b × queue imbalance.
+- **(f) Queue-imbalance curve:** predicted move = a + b·q + c·q² + d·q³, where q is
+  queue imbalance (the cubic from entry 1).
+
+Both are fitted by ordinary least squares on each fold's training rows, with no
+tuning, and scored on the same folds, rows and metrics as every other model.
+They were added after I saw results, so they don't change the pass/fail rules in
+entry 1. They change how the result is read:
+
+- If a network beats ridge but not (e)/(f), its edge is that it handles one simple
+  signal better than an 18-input ridge does, not that it finds new structure.
+- If a network beats (f) as well, by the rule in entry 3 (at least 4 of 5 folds
+  and a mean gain larger than its standard error), it has found something beyond
+  queue imbalance.
+
+**Which inputs the models use (permutation importance, promised in entry 3).**
+On the chosen network and on ridge (b), each input is shuffled in turn on each
+fold's test rows, the model is scored again without retraining, and the drop in
+R² is its importance (averaged over 5 shuffles, with the spread). Inputs that
+carry the same information are also shuffled together as a group: queue
+imbalance, depth imbalance, the cubed term and imbalance-per-movement.
+
+(e) and (f) will be scored on the holdout alongside the models named in the
+Freeze entry.
