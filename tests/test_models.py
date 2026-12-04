@@ -98,3 +98,17 @@ def test_reference_models_and_importance_find_the_one_input_that_matters():
     top = max((k for k in drops if k != "_base"), key=lambda k: np.mean(drops[k]))
     assert top in ("queue_imb", "imbalance group")
     assert abs(np.mean(drops["vol_30"])) < 1e-9
+
+
+def test_regime_measure_looks_only_backwards():
+    from research.regime import add_regime_columns, buckets
+    d = _frame(5000)
+    d["vol_30"] = np.abs(d["vol_30"])
+    a = add_regime_columns(d)
+    d2 = d.copy()
+    d2.loc[d2.t > 3000, "vol_30"] *= 50                      # change only the future
+    b = add_regime_columns(d2)
+    keep = a.t <= 3000
+    assert np.allclose(a.loc[keep, "rv_15m"], b.loc[keep, "rv_15m"])
+    assert not np.allclose(a.loc[~keep, "rv_15m"], b.loc[~keep, "rv_15m"])
+    assert buckets(np.array([0.1, 1.5, 9.0]), np.array([1.0, 2.0])).tolist() == [0, 1, 2]

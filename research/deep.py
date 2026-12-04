@@ -65,17 +65,28 @@ GRIDS["transformer"] = {"seq_len": [10, 30, 60], "d_model": [16, 32, 64], "heads
 # DECISIONS 4: the same sequence models on raw 1-second returns + queue imbalance only.
 # They reuse the grid *and the exact 20 settings* of their engineered-feature twin.
 GRIDS["rnn_raw"] = GRIDS["rnn"]
+# DECISIONS 6: the tanh network plus slow regime inputs, same 20 settings as mlp_tanh.
+GRIDS["mlp_tanh_regime"] = MLP_GRID
 GRIDS["transformer_raw"] = GRIDS["transformer"]
 
 
 def family_features(family: str) -> list[str]:
-    return RAW if family.endswith("_raw") else FEATURES
+    if family.endswith("_raw"):
+        return RAW
+    if family.endswith("_regime"):
+        from .regime import REGIME_INPUTS
+        return FEATURES + REGIME_INPUTS
+    return FEATURES
+
+
+def base_family(family: str) -> str:
+    return family.removesuffix("_raw").removesuffix("_regime")
 
 
 def settings(family: str, n: int = N_SETTINGS) -> list[dict]:
     grid = GRIDS[family]
     allc = [dict(zip(grid, v)) for v in itertools.product(*grid.values())]
-    base = family.removesuffix("_raw")                   # *_raw twins draw the same settings
+    base = base_family(family)                           # *_raw / *_regime twins draw the same settings
     seed = 2026 + sum(map(ord, base))                    # fixed, different per family
     pick = np.random.default_rng(seed).choice(len(allc), size=min(n, len(allc)), replace=False)
     return [allc[i] for i in sorted(pick)]
@@ -136,7 +147,7 @@ class Transformer(nn.Module):
 
 def make_model(family: str, n_in: int, cfg: dict, bias0: float) -> nn.Module:
     if family.startswith("mlp_"):
-        return MLP(n_in, cfg, family[4:], bias0)
+        return MLP(n_in, cfg, base_family(family)[4:], bias0)
     if family in ("rnn", "rnn_raw"):
         return RNN(n_in, cfg, bias0)
     if family in ("transformer", "transformer_raw"):
@@ -278,6 +289,9 @@ def main(argv: list[str] | None = None) -> None:
     from .ridge import summary_line
 
     df = load_dev(args.features)
+    if any(f.endswith("_regime") for f in (args.family or [])):
+        from .regime import add_regime_columns
+        df = add_regime_columns(df)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     print(f"device: {DEVICE}")
