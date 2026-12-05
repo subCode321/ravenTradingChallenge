@@ -9,7 +9,8 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = ["__init__.py", "data.py", "split.py", "metrics.py", "features.py", "ridge.py", "deep.py"]
+MODULES = ["__init__.py", "data.py", "split.py", "metrics.py", "features.py", "ridge.py", "deep.py",
+           "regime.py", "multihorizon.py"]
 
 
 def md(text):
@@ -52,11 +53,14 @@ for m in MODULES:
 import sys
 FAMILIES = sys.argv[1:] or ["rnn", "transformer"]
 for fam in FAMILIES:
+    if fam == "transformer_mh":                     # DECISIONS 7: its own module, 5 s only
+        cells.append(code("!python -m research.multihorizon --features \"$DIR\" --out \"$DIR/results\""))
+        continue
     for h in (5, 30):
         cells.append(code(f"!python -m research.deep --family {fam} --horizons {h} "
                           f"--features \"$DIR\" --out \"$DIR/results\""))
 cells.append(code("!ls -la \"$DIR/results\""))
-if any(f.endswith("_raw") for f in FAMILIES):
+if any(f.endswith("_raw") or f == "transformer_mh" for f in FAMILIES):
     cells.insert(2, code("""
 import pandas as pd
 cols = pd.read_parquet(f'{DIR}/features_dev.parquet').columns

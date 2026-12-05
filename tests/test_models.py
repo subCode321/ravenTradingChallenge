@@ -112,3 +112,21 @@ def test_regime_measure_looks_only_backwards():
     assert np.allclose(a.loc[keep, "rv_15m"], b.loc[keep, "rv_15m"])
     assert not np.allclose(a.loc[~keep, "rv_15m"], b.loc[~keep, "rv_15m"])
     assert buckets(np.array([0.1, 1.5, 9.0]), np.array([1.0, 2.0])).tolist() == [0, 1, 2]
+
+
+def test_multihorizon_labels_and_training():
+    from research import multihorizon as mh
+    rng = np.random.default_rng(3)
+    d = _frame(2500)
+    L = np.cumsum(rng.normal(size=len(d) + 20))
+    d["spot_move_1"] = np.diff(L, prepend=0)[: len(d)]
+    d["y5"] = L[5: len(d) + 5] - L[: len(d)]
+    d = d.drop(index=range(1200, 1203)).reset_index(drop=True)          # a gap
+    Y = mh.horizon_targets(d)
+    t = d.t.to_numpy()
+    for j, k in enumerate(mh.HORIZONS_MH):
+        ok = ~np.isnan(Y[:, j])
+        assert np.allclose(Y[ok, j], L[t[ok] + k] - L[t[ok]])
+        assert np.isnan(Y[np.searchsorted(t, 1199 - 8), j]) == (k >= 9)   # needs the missing seconds
+    r = mh.evaluate(d, mh.settings()[1:2], log=lambda *_: None)
+    assert np.isfinite(r["grid"][0]["mean_r2_zero"]) and len(r["grid"][0]["fit"][0]["weights"]) == 6
