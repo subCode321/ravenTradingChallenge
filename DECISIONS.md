@@ -271,3 +271,16 @@ architecture changes on the best Transformer from entry 3 (10 s look-back, width
   rows are unchanged.
 - **Rule:** compared with the entry-3 Transformer and with (f) by the same rule
   (at least 4 of 5 fold wins and a mean gain larger than its standard error).
+
+**Correction to entry 7 (5 Dec 2026, after the first run failed).** The first run, 13 of the
+16 settings before I stopped it, scored about zero or below on every setting (best 5 s output
++0.10%, against 1.92% for the entry-3 Transformer with the same encoder). Checks on
+synthetic data found three faults in the design, not in the market:
+1. The fitted combination weights were unstable, because the six outputs are nearly
+   identical (e.g. −21 on 6 s and +13 on 10 s). **Now fixed weights 6:5:4:3:2:1, summing to 1**,
+   so the 5 s prediction counts most (my choice), and the training loss uses the same weights.
+2. With batch 128 the model overfitted before the once-per-pass validation check. **Validation
+   is now checked 4 times per pass**, stopping after 1.5 passes without improvement.
+3. The horizon queries had to find the latest second through attention. **Each query now
+   starts from the encoder state at the latest second** plus its learned horizon embedding.
+Same 16 settings, folds, rows and rule. The first run's results stay in this record.

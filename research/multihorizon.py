@@ -8,8 +8,10 @@ dropout 0.3), reading the engineered features. Decoder: one layer with 6 learned
 one per horizon 5..10 s, cross-attending to the encoder output; each gives that horizon's
 predicted spot move. Loss: mean of the six squared errors. Batch 128.
 
-The 5 s forecast = weighted combination of the six outputs, weights fitted by least squares
-on the fold's validation slice. The plain 5 s output is kept as "head5" for comparison.
+The 5 s forecast = weighted average of the six outputs with FIXED weights 6:5:4:3:2:1 (sum 1),
+so 5 s counts most; the training loss uses the same weights (DECISIONS 7, correction).
+Validation is checked CHECKS_PER_EPOCH times per pass so early stopping can stop inside an
+epoch. The plain 5 s output is kept as "head5" for comparison.
 
 Labels for 6..10 s: y_k(t) = y5(t) + sum of spot 1-second returns at t+6..t+k (rows must exist).
 Leakage guard: purge 10 s before the validation slice and before each test fold.
@@ -44,6 +46,9 @@ MAX_EPOCHS = 40
 PATIENCE = 4
 VAL_SHARE = 0.15
 WEIGHT_DECAY = 1e-4
+WEIGHTS = np.array([6, 5, 4, 3, 2, 1], dtype=np.float64) / 21     # 5 s ... 10 s
+CHECKS_PER_EPOCH = 4
+PATIENCE_CHECKS = 6                                                  # 1.5 passes without improvement
 GRID = {"lr": [1e-4, 3e-4, 1e-3, 3e-3], "schedule": ["constant", "cosine", "warmup_cosine", "plateau"]}
 
 
@@ -83,7 +88,9 @@ class MHTransformer(nn.Module):
 
     def forward(self, x):                                  # x: (batch, seq, features) -> (batch, 6)
         mem = self.enc(self.inp(x) + self.pos)
-        q = self.queries.expand(x.shape[0], -1, -1)
+        # Each horizon query starts from the encoder state at the latest second (where nearly all
+        # the signal is) plus a learned horizon embedding, then reads the rest via cross-attention.
+        q = self.queries + mem[:, -1:, :]
         out = self.dec(q, mem)
         return self.head(self.norm(out)).squeeze(-1) + self.bias
 
@@ -122,17 +129,19 @@ def train_fold(cfg, F, Y, t, rows_tr, rows_te, seed):
     fit_t, val_t = torch.from_numpy(fit).to(DEVICE), torch.from_numpy(val).to(DEVICE)
     steps = int(np.ceil(len(fit) / BATCH))
     sched, on_plateau = _scheduler(opt, cfg["schedule"], steps)
-    lossf = nn.MSELoss()
+    wt = torch.tensor(WEIGHTS, dtype=torch.float32, device=DEVICE)
+    lossf = lambda p, y: (((p - y) ** 2) * wt).sum(1).mean()          # horizon-weighted squared error
+    check_every = max(1, steps // CHECKS_PER_EPOCH)
 
     def predict(pos):
         model.eval()
         with torch.no_grad():
             return torch.cat([model(inputs(p)) for p in pos.split(4096)])
 
-    best, best_state, bad, epochs = np.inf, None, 0, 0
+    best, best_state, bad, checks, stop = np.inf, None, 0, 0, False
     for epoch in range(MAX_EPOCHS):
-        model.train()
-        for b in fit_t[torch.randperm(len(fit_t), generator=g).to(DEVICE)].split(BATCH):
+        for i, b in enumerate(fit_t[torch.randperm(len(fit_t), generator=g).to(DEVICE)].split(BATCH), 1):
+            model.train()
             opt.zero_grad()
             loss = lossf(model(inputs(b)), Yt[b])
             loss.backward()
@@ -140,23 +149,25 @@ def train_fold(cfg, F, Y, t, rows_tr, rows_te, seed):
             opt.step()
             if sched is not None and not on_plateau:
                 sched.step()
-        v = float(lossf(predict(val_t), Yt[val_t]))
-        if on_plateau:
-            sched.step(v)
-        epochs = epoch + 1
-        if v < best - 1e-6:
-            best, bad = v, 0
-            best_state = {k: p.detach().clone() for k, p in model.state_dict().items()}
-        else:
-            bad += 1
-            if bad >= PATIENCE:
-                break
+            if i % check_every == 0 or i == steps:                     # validation inside the epoch
+                checks += 1
+                v = float(lossf(predict(val_t), Yt[val_t]))
+                if on_plateau:
+                    sched.step(v)
+                if v < best - 1e-6:
+                    best, bad = v, 0
+                    best_state = {k: p.detach().clone() for k, p in model.state_dict().items()}
+                else:
+                    bad += 1
+                    if bad >= PATIENCE_CHECKS:
+                        stop = True
+                        break
+        if stop:
+            break
     model.load_state_dict(best_state)
 
-    P_val = predict(val_t).cpu().numpy().astype(np.float64)
-    w, *_ = np.linalg.lstsq(P_val, Y[val, 0], rcond=None)    # weights for the 5 s forecast
     P_te = predict(torch.from_numpy(rows_te).to(DEVICE)).cpu().numpy().astype(np.float64)
-    return P_te @ w, P_te[:, 0], {"epochs": epochs, "val_mse": best, "weights": w.round(4).tolist()}
+    return P_te @ WEIGHTS, P_te[:, 0], {"checks": checks, "best_check": checks - bad, "val_loss": best}
 
 
 def evaluate(df, cfgs, log=print) -> dict:
@@ -210,7 +221,8 @@ def main(argv=None):
     r2 = [f["r2_zero"] * 100 for f in ch["folds"]]
     print(f"\nbest: {ch['params']}  R2_zero % per fold: " + " ".join(f"{v:.2f}" for v in r2)
           + f"  mean {np.mean(r2):.2f} (5 s head alone {100 * ch['mean_r2_zero_head5']:.2f})")
-    print("weights on the 5..10 s outputs, per fold:", [f["weights"] for f in ch["fit"]])
+    print("weights on the 5..10 s outputs:", WEIGHTS.round(3).tolist())
+    print("best validation check per fold (4 checks = 1 pass):", [f["best_check"] for f in ch["fit"]])
 
 
 if __name__ == "__main__":
