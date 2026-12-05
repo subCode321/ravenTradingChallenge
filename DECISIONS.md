@@ -249,3 +249,25 @@ exploratory, like entries 3–5.
     `log rv_60m` as inputs and lets the network form its own buckets; the same 20 settings.
 - **Rule:** a regime version counts as better only with at least 4 of 5 fold wins and a
   mean gain larger than its standard error. Same folds, rows and scores as everything else.
+
+## 7. Transformer with a multi-horizon decoder, smaller batches and learning-rate schedules (5 Dec 2026)
+
+Exploratory, like entries 3–6, and for the 5 s target only. It tests three training and
+architecture changes on the best Transformer from entry 3 (10 s look-back, width 32,
+4 heads, 2 encoder layers, dropout 0.3), all at once:
+
+- **Decoder:** one Transformer decoder layer with 6 learned queries, one per horizon of
+  5, 6, 7, 8, 9 and 10 s, cross-attending to the encoder output. Each query outputs the
+  predicted spot move to that horizon. The training loss is the mean of the six squared
+  errors. The 6–10 s labels are built from the spot 1-second returns.
+- **The 5 s forecast** is a weighted combination of the six outputs, with the weights
+  fitted by least squares on each fold's validation slice (never the test rows). The plain
+  5 s output is reported as well.
+- **Batch size 128** instead of 512.
+- **Learning rate and schedule, 16 settings:** rates 0.0001, 0.0003, 0.001, 0.003 ×
+  schedules constant, cosine decay, 1-epoch warm-up then cosine, and halve-on-plateau.
+- **Leakage guard:** the labels look up to 10 s ahead, so every training row whose
+  10-second label window reaches the validation slice or the test fold is dropped. The test
+  rows are unchanged.
+- **Rule:** compared with the entry-3 Transformer and with (f) by the same rule
+  (at least 4 of 5 fold wins and a mean gain larger than its standard error).
