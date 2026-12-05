@@ -314,3 +314,24 @@ network much worse on the development folds: (f) fell from 1.90 to −2.22, ridg
 Since all three failed in the same way, I did not spend GPU time on **Transformer-vs**. The
 code is there, but it was not run. The likely reason is that the queue-imbalance effect in bp
 does not grow with volatility, so scaling it up in busy hours over-predicts.
+
+## 9. A finer view of the last two seconds (100 ms), and the average extended with it (5 Dec 2026)
+
+Exploratory, like entries 3–8. Every model so far sees the market once per second, and they
+all stop at about the level of the one-input curve (f). The idea tested here is that the
+missing information is *inside* the last second, in how the queue and trades changed just
+before now, rather than further back in time.
+
+- **Sub-second inputs:** for each prediction second t, the 20 buckets of 100 ms in [t − 2 s, t)
+  (information boundary unchanged: only records received before t). Per bucket: spot queue
+  imbalance and spot top-10 depth imbalance (last value), spot mid change, spot spread,
+  order-flow imbalance (scaled by depth), signed spot taker volume, and perp mid change.
+  Values are carried forward at most 5 s.
+- **Model (C):** a Transformer encoder over the 20 sub-second buckets. Its state at the latest
+  bucket is joined with the 20 per-second features of entry 1 and passed to a small head.
+  20 settings drawn with a fixed seed (width, heads, layers, dropout, learning rate), the same
+  folds, rows, early stopping and scores as everything else. It is compared with the tanh
+  network (the same per-second features, without the sub-second view) and with (f).
+- **B2:** the equal-weight average of the entry-8 members ((f), tanh network, Transformer) plus
+  C, fixed now, before C is scored.
+- **Rule:** at least 4 of 5 fold wins and a mean gain larger than its standard error.
