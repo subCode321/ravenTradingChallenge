@@ -284,3 +284,26 @@ synthetic data found three faults in the design, not in the market:
 3. The horizon queries had to find the latest second through attention. **Each query now
    starts from the encoder state at the latest second** plus its learned horizon embedding.
 Same 16 settings, folds, rows and rule. The first run's results stay in this record.
+
+## 8. Volatility-scaled training and a fixed average of three models (5 Dec 2026)
+
+Exploratory, like entries 3–7.
+
+**A. Volatility-scaled targets.** In busy hours the 5 s move varies about 10× more than
+at night, so squared-error training is dominated by the noisiest periods. Each model is
+re-trained on the scaled move z = y / s, with s = max(`rv_15m`, 0.5 bp) (entry 6, past
+data only), and its prediction is scaled back, ŷ = ẑ · s. Scoring is unchanged: R²
+against zero on the raw move y. Applied to four models, each compared with its own
+unscaled version:
+- (f) → **(f)-vs**: the same cubic, fitted by least squares on z.
+- ridge (b) → **ridge (b)-vs**: the same 20 penalties.
+- tanh network → **tanh-vs**, and Transformer → **Transformer-vs**: the same 20 settings
+  as their unscaled versions.
+
+**B. One fixed average.** The equal-weight average of three models' predictions: (f), the
+tanh network and the Transformer (entry 3), each with the setting already chosen. The
+members and weights are fixed here, before it is scored, and are not changed afterwards.
+
+**Rule:** the same as before. A version counts as better only with at least 4 of 5 fold
+wins and a mean gain larger than its standard error, against its own unscaled version and
+against (f).
