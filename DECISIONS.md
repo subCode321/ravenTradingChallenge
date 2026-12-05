@@ -307,3 +307,10 @@ members and weights are fixed here, before it is scored, and are not changed aft
 **Rule:** the same as before. A version counts as better only with at least 4 of 5 fold
 wins and a mean gain larger than its standard error, against its own unscaled version and
 against (f).
+
+**Result note to entry 8 (5 Dec 2026).** Volatility scaling made (f), ridge (b) and the tanh
+network much worse on the development folds: (f) fell from 1.90 to −2.22, ridge (b) from
+1.11 to 0.07, and the tanh network from 1.94 to 0.81. Its busy folds went negative.
+Since all three failed in the same way, I did not spend GPU time on **Transformer-vs**. The
+code is there, but it was not run. The likely reason is that the queue-imbalance effect in bp
+does not grow with volatility, so scaling it up in busy hours over-predicts.

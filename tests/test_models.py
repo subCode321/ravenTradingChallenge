@@ -131,3 +131,14 @@ def test_multihorizon_labels_and_training():
     r = mh.evaluate(d, mh.settings()[1:2], log=lambda *_: None)
     assert np.isfinite(r["grid"][0]["mean_r2_zero"]) and r["grid"][0]["fit"][0]["checks"] >= 1
     assert abs(mh.WEIGHTS.sum() - 1) < 1e-12 and np.all(np.diff(mh.WEIGHTS) < 0)
+
+
+def test_vol_scaled_fit_rescales_predictions():
+    from research import combine
+    from research.regime import add_regime_columns
+    d = _frame(3000)
+    d["vol_30"] = np.abs(d["vol_30"]) + 1
+    d = add_regime_columns(d)
+    d["y5"] = 2 * d.queue_imb * np.maximum(d.rv_15m, 0.5) + np.random.default_rng(2).normal(size=len(d))
+    r = combine.f_vs(d.dropna(subset=["y5"]), 5)
+    assert r["grid"][0]["mean_r2_zero"] > 0.3            # a move that does scale with volatility is found

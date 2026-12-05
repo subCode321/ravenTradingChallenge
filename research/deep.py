@@ -67,6 +67,15 @@ GRIDS["transformer"] = {"seq_len": [10, 30, 60], "d_model": [16, 32, 64], "heads
 GRIDS["rnn_raw"] = GRIDS["rnn"]
 # DECISIONS 6: the tanh network plus slow regime inputs, same 20 settings as mlp_tanh.
 GRIDS["mlp_tanh_regime"] = MLP_GRID
+# DECISIONS 8: volatility-scaled targets, same 20 settings as the unscaled twin.
+GRIDS["mlp_tanh_vs"] = MLP_GRID
+GRIDS["transformer_vs"] = GRIDS["transformer"]
+VOL_FLOOR = 0.5
+
+
+def vol_scale(df) -> np.ndarray:
+    """s = max(rv_15m, 0.5 bp); df must carry rv_15m (research.regime.add_regime_columns)."""
+    return np.maximum(df["rv_15m"].to_numpy(np.float64), VOL_FLOOR)
 GRIDS["transformer_raw"] = GRIDS["transformer"]
 
 
@@ -80,7 +89,7 @@ def family_features(family: str) -> list[str]:
 
 
 def base_family(family: str) -> str:
-    return family.removesuffix("_raw").removesuffix("_regime")
+    return family.removesuffix("_raw").removesuffix("_regime").removesuffix("_vs")
 
 
 def settings(family: str, n: int = N_SETTINGS) -> list[dict]:
@@ -148,9 +157,9 @@ class Transformer(nn.Module):
 def make_model(family: str, n_in: int, cfg: dict, bias0: float) -> nn.Module:
     if family.startswith("mlp_"):
         return MLP(n_in, cfg, base_family(family)[4:], bias0)
-    if family in ("rnn", "rnn_raw"):
+    if base_family(family) == "rnn":
         return RNN(n_in, cfg, bias0)
-    if family in ("transformer", "transformer_raw"):
+    if base_family(family) == "transformer":
         return Transformer(n_in, cfg, bias0)
     raise ValueError(family)
 
@@ -243,6 +252,7 @@ def evaluate(df: pd.DataFrame, family: str, horizon: int, cfgs: list[dict], log=
     feats = family_features(family)
     F = d[feats].to_numpy(np.float64)
     y = d[f"y{horizon}"].to_numpy(np.float64)
+    scale = vol_scale(d) if family.endswith("_vs") else np.ones(len(d))   # DECISIONS 8
     t = d["t"].to_numpy()
 
     # The folds are cut on the rows every family can use, so all families are scored on
@@ -256,8 +266,8 @@ def evaluate(df: pd.DataFrame, family: str, horizon: int, cfgs: list[dict], log=
         tic = time.time()
         fold_scores, fit_info = [], []
         for k, (tr, te) in enumerate(folds, 1):
-            pred, info = train_and_predict(family, cfg, F, y, t, tr, te, horizon, seed=1000 * i + k)
-            fold_scores.append(score(y[te], pred))
+            pred, info = train_and_predict(family, cfg, F, y / scale, t, tr, te, horizon, seed=1000 * i + k)
+            fold_scores.append(score(y[te], pred * scale[te]))
             fit_info.append(info)
         mean_r2 = float(np.mean([f["r2_zero"] for f in fold_scores]))
         grid.append({"params": cfg, "folds": fold_scores, "fit": fit_info, "mean_r2_zero": mean_r2})
@@ -289,7 +299,7 @@ def main(argv: list[str] | None = None) -> None:
     from .ridge import summary_line
 
     df = load_dev(args.features)
-    if any(f.endswith("_regime") for f in (args.family or [])):
+    if any(f.endswith(("_regime", "_vs")) for f in (args.family or [])):
         from .regime import add_regime_columns
         df = add_regime_columns(df)
     out = Path(args.out)
