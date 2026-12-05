@@ -72,7 +72,7 @@ def average(df, h, results: Path, log=print) -> dict:
     for m in MEMBERS[1:]:
         r = json.loads((results / f"{m}_y{h}.json").read_text())
         chosen[m] = (r["chosen"], r["grid"][r["chosen"]]["params"])
-    folds, members = [], {m: [] for m in MEMBERS}
+    folds, members, saved = [], {m: [] for m in MEMBERS}, {}
     for k, (tr, te) in enumerate(walk_forward(t[rows], h), 1):
         tr, te = rows[tr], rows[te]
         beta, *_ = np.linalg.lstsq(_cubic(q[tr]), y[tr], rcond=None)
@@ -82,6 +82,8 @@ def average(df, h, results: Path, log=print) -> dict:
                                                  seed=1000 * idx + k)
         for m in MEMBERS:
             members[m].append(score(y[te], preds[m])["r2_zero"])
+            saved[f"{m}_{k}"] = preds[m]
+        saved[f"t_{k}"], saved[f"y_{k}"] = t[te], y[te]
         folds.append(score(y[te], np.mean([preds[m] for m in MEMBERS], axis=0)))
         log(f"  fold {k}: average {100 * folds[-1]['r2_zero']:.2f}%  "
             + "  ".join(f"{m} {100 * members[m][-1]:.2f}%" for m in MEMBERS))
@@ -89,6 +91,28 @@ def average(df, h, results: Path, log=print) -> dict:
                                                  "folds": folds,
                                                  "mean_r2_zero": float(np.mean([f["r2_zero"] for f in folds]))}])
     res["member_r2_zero"] = members
+    np.savez(results / f"preds_avg_members_y{h}.npz", **saved)            # for B2 (entry 9)
+    return res
+
+
+def b2(results: Path, h: int) -> dict:
+    """B2 (DECISIONS 9): equal-weight mean of the entry-8 members and model C, per fold."""
+    a = np.load(results / f"preds_avg_members_y{h}.npz")
+    c = np.load(results / f"preds_deep_fine_y{h}.npz")
+    folds, alone = [], []
+    for k in range(1, 6):
+        t, y = a[f"t_{k}"], a[f"y_{k}"]
+        if not np.array_equal(t, c[f"t{k - 1}"]):
+            raise ValueError(f"fold {k}: model C was scored on different rows")
+        pc = c[f"p{k - 1}"]
+        folds.append(score(y, np.mean([a[f"{m}_{k}"] for m in MEMBERS] + [pc], axis=0)))
+        alone.append(score(y, np.mean([a[f"{m}_{k}"] for m in MEMBERS], axis=0))["r2_zero"])
+    res = _result("avg2_f_tanh_transformer_fine", h, [{"params": {"members": list(MEMBERS) + ["deep_fine"],
+                  "weights": "equal"}, "folds": folds, "mean_r2_zero": float(np.mean([f["r2_zero"] for f in folds]))}])
+    (results / f"avg2_f_tanh_transformer_fine_y{h}.json").write_text(json.dumps(res, indent=1))
+    r2 = [f["r2_zero"] * 100 for f in folds]
+    print(f"{h:>2} s B2 " + " ".join(f"{v:6.2f}" for v in r2) + f"  mean {np.mean(r2):.2f}   "
+          f"(B without C: {100 * np.mean(alone):.2f})")
     return res
 
 

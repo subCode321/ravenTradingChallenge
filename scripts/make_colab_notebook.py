@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ["__init__.py", "data.py", "split.py", "metrics.py", "features.py", "ridge.py", "deep.py",
-           "regime.py", "multihorizon.py"]
+           "regime.py", "multihorizon.py", "features_fine.py", "fine.py", "combine.py", "reference.py"]
 
 
 def md(text):
@@ -53,6 +53,9 @@ for m in MODULES:
 import sys
 FAMILIES = sys.argv[1:] or ["rnn", "transformer"]
 for fam in FAMILIES:
+    if fam == "fine":                               # DECISIONS 9: model C, both horizons
+        cells.append(code("!python -m research.fine --features \"$DIR\" --out \"$DIR/results\""))
+        continue
     if fam == "transformer_mh":                     # DECISIONS 7: its own module, 5 s only
         cells.append(code("!python -m research.multihorizon --features \"$DIR\" --out \"$DIR/results\""))
         continue
@@ -60,6 +63,13 @@ for fam in FAMILIES:
         cells.append(code(f"!python -m research.deep --family {fam} --horizons {h} "
                           f"--features \"$DIR\" --out \"$DIR/results\""))
 cells.append(code("!ls -la \"$DIR/results\""))
+if "fine" in FAMILIES:
+    cells.insert(2, code("""
+import os
+assert os.path.exists(f'{DIR}/features_fine_dev.parquet'), ('put features_fine_dev.parquet (from the laptop: '
+    'python -m research.features_fine --end 1796322269) in My Drive/raven')
+print('sub-second file OK')
+"""))
 if any(f.endswith("_raw") or f == "transformer_mh" for f in FAMILIES):
     cells.insert(2, code("""
 import pandas as pd

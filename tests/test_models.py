@@ -142,3 +142,16 @@ def test_vol_scaled_fit_rescales_predictions():
     d["y5"] = 2 * d.queue_imb * np.maximum(d.rv_15m, 0.5) + np.random.default_rng(2).normal(size=len(d))
     r = combine.f_vs(d.dropna(subset=["y5"]), 5)
     assert r["grid"][0]["mean_r2_zero"] > 0.3            # a move that does scale with volatility is found
+
+
+def test_fine_model_runs_on_sequence_plus_vector():
+    from research import fine
+    from research.features_fine import fine_columns
+    rng = np.random.default_rng(4)
+    d = _frame(1500)
+    for c in fine_columns():
+        d[c] = rng.normal(size=len(d)).astype("float32")
+    d["y5"] = 2 * d["b19_qi"] + rng.normal(size=len(d))          # signal in the latest bucket
+    cfg = {"d_model": 16, "heads": 2, "layers": 1, "dropout": 0.1, "lr": 3e-3}
+    res, preds, test_t = fine.evaluate(d, 5, [cfg], log=lambda *_: None)
+    assert res["grid"][0]["mean_r2_zero"] > 0.3 and len(preds) == 5 and len(test_t[0]) == len(preds[0])

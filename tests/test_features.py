@@ -155,3 +155,17 @@ def test_metrics():
     assert r2_zero(y, np.zeros(4)) == 0.0
     assert r2_zero(y, y) == 1.0
     assert dir_acc(y, np.array([1.0, 1.0, -9.0, -1.0]), theta=1.0) == pytest.approx(2 / 3)
+
+
+def test_fine_windows_do_not_peek_and_match_the_per_second_quote(tmp_path):
+    from research import features_fine as FF
+    _market(tmp_path)
+    con, _ = connect(tmp_path)
+    secs = np.arange(T0 + 100, T0 + 400)
+    full = FF.build(con, secs)
+    cut = FF.build(con, secs[:150])                      # queries stop at the last requested second
+    cols = FF.fine_columns()
+    pd.testing.assert_frame_equal(full.iloc[:150][cols].reset_index(drop=True),
+                                  cut[cols].reset_index(drop=True))
+    g = F.build_grid(F.per_second(con, T0, T0 + 400))
+    assert np.allclose(full["b19_qi"].to_numpy(), g.loc[secs, "queue_imb"].to_numpy(), atol=1e-6)
