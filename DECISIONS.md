@@ -335,3 +335,9 @@ before now, rather than further back in time.
 - **B2:** the equal-weight average of the entry-8 members ((f), tanh network, Transformer) plus
   C, fixed now, before C is scored.
 - **Rule:** at least 4 of 5 fold wins and a mean gain larger than its standard error.
+
+**Result note to entry 9 (5 Dec 2026, development folds, data up to 3 Dec 18:24 UTC).**
+C scored 1.86 at 5 s (5.32, 2.12, 0.52, 0.43, 0.90), against 1.94 for the tanh network
+(2/5 folds) and 1.90 for (f) (2/5 folds), and 0.04 at 30 s. Adding it to the average changed
+nothing: B2 = 2.04, the same as B in every fold to ±0.01. The 100 ms view of the last two
+seconds adds no measurable information beyond the current queue imbalance.
