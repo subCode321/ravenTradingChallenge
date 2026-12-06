@@ -155,3 +155,24 @@ def test_fine_model_runs_on_sequence_plus_vector():
     cfg = {"d_model": 16, "heads": 2, "layers": 1, "dropout": 0.1, "lr": 3e-3}
     res, preds, test_t = fine.evaluate(d, 5, [cfg], log=lambda *_: None)
     assert res["grid"][0]["mean_r2_zero"] > 0.3 and len(preds) == 5 and len(test_t[0]) == len(preds[0])
+
+
+def test_holdout_scoring_fits_on_development_and_scores_holdout(tmp_path):
+    from research import holdout as H
+    d = _frame(3000)
+    d["vol_30"] = np.abs(d["vol_30"]) + 1
+    d["y5"] = 1.5 * d.queue_imb + np.random.default_rng(5).normal(size=len(d))
+    dev, hold = d.iloc[:2400].copy(), d.iloc[2400:].copy()
+    mlp = {"layers": 1, "width": 8, "dropout": 0.0, "lr": 3e-3}
+    params = {"ridge_a": {"alpha": 1.0}, "ridge_b": {"alpha": 1.0}, "nn_c": mlp, "nn_d": mlp,
+              "deep_mlp_tanh": mlp, "deep_mlp_tanh_regime": mlp,
+              "deep_transformer": {"seq_len": 10, "d_model": 16, "heads": 2, "layers": 1, "dropout": 0.1, "lr": 3e-3}}
+    for m, p in params.items():
+        (tmp_path / f"{m}_y5.json").write_text(json.dumps({"grid": [{"params": p}], "chosen": 0}))
+    preds, y, t = H.predict_all(dev, hold, 5, tmp_path, log=lambda *_: None)
+    assert set(preds) == set(H.FROZEN) and t.min() >= hold.t.min()
+    assert len(y) == hold.y5.notna().sum()                           # every labelled holdout row is scored
+    assert all(np.isfinite(p).all() and len(p) == len(y) for p in preds.values())
+    assert np.corrcoef(preds["ref_e"], y)[0, 1] > 0.5
+    pt, lo, hi = H.block_bootstrap_diff(y, preds["ref_e"], np.zeros_like(y), t, np.random.default_rng(0))
+    assert pt > 0 and lo <= pt <= hi
