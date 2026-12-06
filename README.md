@@ -1,7 +1,7 @@
 # BTC Short-Horizon Alpha — Raven Trading challenge
 
-**Name:** _TODO_
-**Email:** _TODO_
+**Name:** Soubhagya Sekhar Mohapatra  
+**Email:** ssm.allrounder@gmail.com
 
 Live capture of Binance BTCUSDT spot and USDⓈ-M perpetual market data, and a model that forecasts the spot mid-price 5 and 30 seconds ahead, with an honest evaluation.
 
