@@ -70,6 +70,12 @@ def hour_globs(data_dir: Path, table: str) -> list[tuple[str, str]]:
     return [(f"{d} {h}", root.as_posix() + f"/*/*/{d}/{h}/*.parquet") for d, h in hours]
 
 
+def progress(msg: str) -> None:
+    """Progress on stderr, so the report printed at the end stays clean."""
+    import sys, time
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr, flush=True)
+
+
 def read_hour(glob: str) -> str:
     return f"read_parquet('{glob}', union_by_name = true)"
 
@@ -190,7 +196,10 @@ def duplicates(con, tables, data_dir: Path) -> pd.DataFrame:
         if t not in tables:
             continue
         valid = "WHERE book_valid" if t == "book" else ""
-        for _, g in hour_globs(data_dir, t):
+        hg = hour_globs(data_dir, t)
+        for i, (label, g) in enumerate(hg):
+            if i % 12 == 0:
+                progress(f"  duplicates in {t}: hour {i + 1}/{len(hg)} ({label}:00 UTC)")
             parts.append(con.sql(f"""
                 SELECT '{t}' AS "table", venue, symbol, count(*) AS rows,
                        count(*) - count(DISTINCT {k}) AS duplicate_rows
@@ -205,7 +214,10 @@ def trade_id_gaps(con, data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Binance aggregate-trade ids are consecutive per symbol; holes are trades we missed.
     Read hour by hour; a hole across the top of an hour is found from the last id seen."""
     state, holes = {}, []
-    for _, g in hour_globs(data_dir, "trades"):
+    hg = hour_globs(data_dir, "trades")
+    for i, (label, g) in enumerate(hg):
+        if i % 12 == 0:
+            progress(f"  trade ids: hour {i + 1}/{len(hg)} ({label}:00 UTC)")
         df = con.sql(f"""SELECT venue, symbol, agg_id, min(ts_local) AS ts FROM {read_hour(g)}
                          GROUP BY ALL ORDER BY venue, symbol, agg_id""").df()
         for (v, sym), grp in df.groupby(["venue", "symbol"], sort=False):
@@ -259,7 +271,10 @@ def book_checks(con, tables, ev: pd.DataFrame, data_dir: Path) -> dict[str, pd.D
     # Time valid: from each valid row to the next row (valid or not) on the same venue, capped at
     # 5 s. Hour by hour; the step across the top of each hour is added from the last row seen.
     per_hour = []
-    for _, g in hour_globs(data_dir, "book"):
+    hg = hour_globs(data_dir, "book")
+    for i, (label, g) in enumerate(hg):
+        if i % 12 == 0:
+            progress(f"  book validity: hour {i + 1}/{len(hg)} ({label}:00 UTC)")
         per_hour.append(con.sql(f"""
             WITH o AS (SELECT venue, ts_local, book_valid,
                               lead(ts_local) OVER (PARTITION BY venue ORDER BY ts_local, recv_seq) AS nxt
@@ -299,7 +314,10 @@ def book_checks(con, tables, ev: pd.DataFrame, data_dir: Path) -> dict[str, pd.D
         # Hour by hour: the two rows for one update id arrive within milliseconds.
         book_hours = dict(hour_globs(data_dir, "book"))
         parts = []
-        for label, g in hour_globs(data_dir, "depth"):
+        hg = hour_globs(data_dir, "depth")
+        for i, (label, g) in enumerate(hg):
+            if i % 12 == 0:
+                progress(f"  book vs depth10: hour {i + 1}/{len(hg)} ({label}:00 UTC)")
             if label not in book_hours:
                 continue
             parts.append(con.sql(f"""
@@ -398,8 +416,10 @@ def build_report(data_dir: Path, logs_dir: Path) -> str:
     out = [f"# Data-quality report\n\n_Generated {now} by `python -m research.quality` "
            f"from `{data_dir.as_posix()}` and `{logs_dir.as_posix()}`._\n"]
 
+    progress("1/8 coverage")
     out.append("\n## 1. Coverage\n\n" + md_table(coverage(con, tables)))
 
+    progress("2/8 collector sessions")
     s = sessions(ev, logs_dir)
     out.append("\n## 2. Collector sessions\n\nProcess starts and stops, unexpected disconnects "
                "(with the reason the collector logged), planned 23 h rotations and failed "
@@ -408,6 +428,7 @@ def build_report(data_dir: Path, logs_dir: Path) -> str:
                + (f"{len(s['restarts'])}\n\n```\n" + "\n".join(s["restarts"][-20:]) + "\n```\n"
                   if s["restarts"] else "none.\n"))
 
+    progress("3/8 gaps")
     g_sum, g_detail = gaps(con, tables)
     out.append("\n## 3. Gaps\n\nStreams that should never fall silent. A gap is a silence longer than "
                "the stream's normal maximum (`normal_silence_s`); `silent_s_total` counts every second "
@@ -416,6 +437,7 @@ def build_report(data_dir: Path, logs_dir: Path) -> str:
         if len(g):
             out.append(f"\nLongest gaps, {label}:\n\n" + md_table(g))
 
+    progress("4/8 duplicates and missing trades (hour by hour)")
     out.append("\n## 4. Duplicates and missing trades\n\nDuplicates are expected where two connections "
                "overlap (planned rotation) and in Bybit's level-1 book, which re-sends an unchanged "
                "snapshot (same update id) after 3 s. Both are dropped by id downstream.\n\n"
@@ -426,6 +448,7 @@ def build_report(data_dir: Path, logs_dir: Path) -> str:
                    "of aggregate trades we never received.\n\n" + md_table(t_sum)
                    + "\nLargest holes:\n\n" + md_table(holes))
 
+    progress("5/8 book sanity (hour by hour)")
     out.append("\n## 5. Book sanity\n\nTop-of-book quotes: crossed (bid > ask), locked (bid = ask), "
                "non-positive prices or sizes.\n\n" + md_table(quote_sanity(con)))
     bc = book_checks(con, tables, ev, data_dir)
@@ -442,6 +465,7 @@ def build_report(data_dir: Path, logs_dir: Path) -> str:
                    "perp the two streams are cut at different update ids, so only some instants coincide. "
                    "Where they do, the top 10 levels should be identical.\n\n" + md_table(bc["vs_depth10"]))
 
+    progress("6/8 clock")
     off = clock_offset(con)
     cs = clock_summary(off)
     out.append("\n## 6. Clock\n\n`min_ms` is the smallest `ts_local - ts_exchange` in each 10-minute "
@@ -457,9 +481,11 @@ def build_report(data_dir: Path, logs_dir: Path) -> str:
     hourly = off.iloc[::6] if len(off) > 24 else off
     out.append("\n" + md_table(hourly))
 
+    progress("7/8 cross-venue")
     out.append("\n## 7. Cross-venue\n\nPer-second mid-price difference against Binance spot (bp).\n\n"
                + md_table(cross_venue(con, tables)))
 
+    progress("8/8 liquidations and funding")
     lf = liquidations_funding(con, tables)
     if lf:
         out.append("\n## 8. Liquidations and funding\n\nLiquidations are a **sample**: Binance pushes at "
@@ -475,6 +501,7 @@ def main() -> None:
     p.add_argument("--logs", default="logs")
     p.add_argument("--out", default="reports/data_quality.md")
     args = p.parse_args()
+    progress("data-quality report started; progress lines below, the report itself prints at the end")
     report = build_report(Path(args.data), Path(args.logs))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
