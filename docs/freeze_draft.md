@@ -1,40 +1,36 @@
-# DRAFT — not active. Paste into DECISIONS.md as entry 10 only after the full-data
-# development results are in and you agree with every line. The heading contains the word
-# "Freeze", so pasting it unlocks the holdout.
+## 10. Freeze: what the holdout will score (7 Dec 2026, deadline day, before the holdout is read)
 
-## 10. Freeze: what the holdout will score (date, time IST)
+**What changed from the plan.** Entry 2 planned to rerun every model on the full development
+data (to 5 Dec 19:00 UTC, 261,775 rows) before freezing. The features were rebuilt on it, but on
+the deadline day Colab gave no GPU, and the full rerun of 20 settings × 5 folds per family would
+take hours on the laptop's CPU. Rather than rush a partial rerun, the choices below rest on the
+development folds already run (entries 3–9: data to 3 Dec 18:24 UTC, 86,845 rows, about the
+first third of development). That is less development data for choosing than planned, and the
+README says so.
 
-**Decision.** Development work stops here. The holdout (5 Dec 19:00 UTC to 6 Dec 13:30 UTC)
-will be scored once by `python -m research.holdout`, with no changes to features, settings or
-models afterwards. If a bug is found after scoring, it is fixed and reported next to the first
-result, never in its place.
-
-**Models scored** (each with the setting already chosen on the development folds, re-fitted on
-all development rows):
+**Decision.** Development work stops here. `python -m research.holdout` scores the models below
+once. Each keeps the setting chosen on those folds and is re-fitted on **all** development rows
+(to 5 Dec 19:00 UTC), with its usual early stopping on the last 15% of them. Nothing is changed
+after scoring; if a bug is found, the fix is reported next to the first result, not in its place.
 
 | Model | Why it is here |
 |---|---|
-| (a) ridge, 18 base features | pre-registered |
-| (b) ridge, base + 2 hand-made | pre-registered |
-| (c) network, base | pre-registered |
-| (d) network, base + hand-made | pre-registered — the main question: does (d) beat (b)? |
-| (e) queue imbalance, straight line | reference: one input |
-| (f) queue imbalance, cubic | reference: the curve the networks seem to learn |
-| tanh network + regime inputs | best single exploratory network on development |
-| Transformer | best sequence model on development |
-| B: average of (f), tanh network, Transformer | best development score overall |
+| (a), (b) ridge; (c), (d) network | pre-registered (entry 1) |
+| (e) queue imbalance, line; (f) cubic | one-input references (entry 5) |
+| tanh network + regime inputs | best single exploratory network on development (1.99) |
+| Transformer | best sequence model on development (1.92) |
+| B: average of (f), tanh network, Transformer | best development score (2.04); fixed weights |
 
-**Primary result.** The 5 s horizon, R² against a zero forecast, for (d) − (b) (does a neural
-network beat ridge?), reported with a 90% block-bootstrap interval (30-minute blocks).
-Secondary: (d) − (f) and B − (f) (do the networks add anything beyond the curved imbalance
-effect?). The 30 s horizon is reported but is not the main question, because on development
+**Primary result.** 5 s horizon, R² against zero: (d) − (b), i.e. does the network beat ridge on
+the same features? On development: +0.67 ± 0.30 pp, 5/5 folds. Secondary: (d) − (f) and B − (f),
+i.e. do the networks add anything beyond the curved imbalance effect? On development: within
+noise (−0.12 ± 0.12) and 3/5 folds (+0.14 ± 0.09). 30 s is reported but is not the main question:
 nothing beat the straight line (e) there.
 
-**What would count as a "yes".** A difference above zero whose 90% interval excludes zero.
-One holdout of about 18 hours is a single test period, so a "yes" with an interval that
-touches zero is reported as "not shown", not as "no".
+**What counts as a "yes".** A difference above zero whose 90% block-bootstrap interval (30-minute
+blocks) excludes zero. One holdout of 18.5 hours is a single period, so an interval that touches
+zero is reported as "not shown", not as "no".
 
-**Not included, and why.** Other activations, RNNs, raw-return inputs, the multi-horizon
-decoder, volatility-scaled targets and the 100 ms model (C) all scored at or below the models
-above on development, so scoring them on the holdout would only add chances of a lucky result.
-B2 gave the same score as B and is left out for the same reason.
+**Left out, and why.** Other activations, GRU/LSTM, raw-return inputs, the multi-horizon decoder,
+volatility-scaled targets and the 100 ms model (C) all scored at or below the models above on
+development; scoring them too would only add chances of a lucky holdout result. B2 equalled B.
