@@ -59,13 +59,36 @@ python -m research.holdout                        # -> reports/holdout.md
 
 ## Data quality
 
-<!-- TBD: summary from reports/data_quality.md -->
+Full report: [`reports/data_quality.md`](reports/data_quality.md); id-by-id check against Binance's
+own trade archive: [`reports/archive_check.md`](reports/archive_check.md); what caused each gap:
+[`docs/capture_log.md`](docs/capture_log.md).
 
-Compared trade by trade with Binance's own archive (`reports/archive_check.md`):
-
-- From 4 Dec onwards we received **100%** of aggregate trades on both spot and perp, with no unexpected or mismatched trades.
-- There were two blind spots, both early: about 35 s on 2 Dec at 18:54 UTC, and about 4½ minutes on 3 Dec from 09:04 to 09:08 UTC (3 Dec: 99.5%).
-- The holdout period (5 Dec 19:00 to 6 Dec 13:30 UTC) is complete.
+- **Span.** 2 Dec 16:55 to 6 Dec 13:30 UTC is used (about 92.6 h; the collectors kept running to 14:34).
+  543 million BTC quotes, 55 million BTC aggregate trades, 6.6 million depth10 snapshots.
+- **Gaps.** The required streams cover 99.87–99.90% of all seconds. There are two real gaps: 39 s for a
+  planned restart (2 Dec 18:54) and 4 min 37 s when the laptop went to sleep (3 Dec 09:04–09:08), after
+  which power settings were changed. Every other silence is 8 s or less: mostly the perp `/public`
+  route dropping the connection (15 times, "no close frame") and reconnecting within about a second.
+- **Missing trades.** 99.86% of spot and 99.88% of perp aggregate-trade ids were received. Every missing
+  id falls in those two gaps (21,780 spot, 45,726 perp), and Binance's archive agrees id for id: 100%
+  from 4 Dec on, nothing unexpected or mismatched. The holdout period is complete.
+- **Duplicates.** At most 0.001% of rows (e.g. 994 of 398 million perp quotes), from the overlap at
+  planned connection rotations; dropped by id before features are built.
+- **Quotes.** No crossed, locked or non-positive quotes. Median spread $0.01 on spot (mean 0.12 bp) and
+  $0.10 on the perp (0.06 bp).
+- **Local order book.** Valid 99.91% of the time. 361 of 362 half-hourly self-checks matched a book
+  rebuilt from a fresh snapshot. Where our book and Binance's depth10 snapshot carry the same update
+  id, the top 10 levels are identical in 99.95% of cases on spot (3,331,389 of 3,332,915) and 100% on
+  the perp (233,758).
+- **Clock.** The laptop clock lost about 72 ms per hour, because the Windows Time service was not
+  running; by 3 Dec 16:00 UTC it was 1.75 s behind Binance. Once the service was started, the clock
+  stepped forward 1.8 s and then stayed within about −65 to +30 ms. Every stream is stamped by the same
+  clock, so this cannot create look-ahead; it only shifts measured latency.
+- **One anomaly, unexplained.** For about 10 minutes (4 Dec 23:10–23:20 UTC) perp quotes arrived 55–90 s
+  after their exchange timestamps, with no gap in our receive times, so it was not our clock jumping.
+  The likeliest cause is a delayed Binance feed. The rows are kept: perp features there are stale,
+  which costs accuracy but cannot leak, because features and targets both use receive time.
+- **Cross-venue.** The perp mid averaged 4.7 bp below spot; Bybit spot stayed within 0.3 bp of Binance spot.
 
 ## What I found
 
