@@ -30,3 +30,4 @@ archive/
 
 # Exploration outputs made on the capture laptop
 reports/explore/
+.duckdb_tmp/

@@ -206,7 +206,7 @@ def quote_sanity(con) -> pd.DataFrame:
                count(*) FILTER (WHERE bid_px > ask_px) AS crossed,
                count(*) FILTER (WHERE bid_px = ask_px) AS locked,
                count(*) FILTER (WHERE bid_px <= 0 OR ask_px <= 0 OR bid_qty <= 0 OR ask_qty <= 0) AS non_positive,
-               median(ask_px - bid_px) AS median_spread_usd,
+               approx_quantile(ask_px - bid_px, 0.5) AS median_spread_usd,
                avg((ask_px - bid_px) / ((ask_px + bid_px) / 2) * 1e4) AS mean_spread_bp
         FROM bbo GROUP BY ALL ORDER BY ALL""").df()
 
