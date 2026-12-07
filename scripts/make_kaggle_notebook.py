@@ -60,10 +60,12 @@ import torch
 assert torch.cuda.is_available(), 'No GPU: Settings > Accelerator > GPU, then Run All again'
 print('GPU:', torch.cuda.get_device_name(0))
 """),
-    code("!mkdir -p research"),
 ]
-for m in MODULES:
-    cells.append(code(f"%%writefile research/{m}\n" + (ROOT / "research" / m).read_text(encoding="utf-8")))
+# Plain Python instead of %%writefile, which Kaggle's editor can mangle.
+SRC = {m: (ROOT / "research" / m).read_text(encoding="utf-8") for m in MODULES}
+cells.append(code("import os, json\nos.makedirs('research', exist_ok=True)\nSRC = json.loads(" + repr(json.dumps(SRC)) + ")\n"
+                  "for name, text in SRC.items():\n    open(f'research/{name}', 'w', encoding='utf-8').write(text)\n"
+                  "print('wrote', len(SRC), 'modules')"))
 for title, cmd in STEPS:
     cells += [md(f"### {title}"), code(cmd)]
 cells.append(code('!cd /kaggle/working && zip -qr results.zip results && ls -la results'))
