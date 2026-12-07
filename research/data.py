@@ -25,7 +25,8 @@ def connect(data_dir: str | Path, memory_limit: str = "4GB") -> tuple[duckdb.Duc
     con.execute(f"SET memory_limit = '{memory_limit}'")
     con.execute(f"SET temp_directory = '{tmp.as_posix()}'")       # spill large sorts/windows to disk
     con.execute("SET preserve_insertion_order = false")
-    con.execute(f"SET threads = {min(4, os.cpu_count() or 1)}")    # fewer threads, less memory each
+    if os.environ.get("RAVEN_DUCKDB_THREADS"):                     # lower it if memory is still short
+        con.execute(f"SET threads = {int(os.environ['RAVEN_DUCKDB_THREADS'])}")
     found = []
     for t in TABLES:
         if any((data_dir / t).rglob("*.parquet")):
