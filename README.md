@@ -9,11 +9,38 @@ and a test of one research question: **can a small neural network forecast the 5
 (Brief §11, idea 11.) Everything is validated walk-forward with purging, and the last 20% of the
 capture was held back and scored once, after the choices were frozen.
 
-<!-- TBD after the holdout: 3-4 sentence answer with the headline numbers. -->
+**Answer: no.** On the holdout (5 Dec 19:00 to 6 Dec 13:30 UTC, scored once after the Freeze),
+every model forecasts about 1.1% of the 5 s variance, and the pre-registered network (d) scored
+0.06 pp *below* ridge (b) on the same features (90% interval −0.14 to −0.00). Almost all of the
+signal is the current queue imbalance at the touch: a one-input cubic in it (f) matches the
+networks. An early advantage of the networks on the first day of data shrank on the full
+development data and was gone on the holdout. At 30 s nothing beats a zero forecast.
 
 ## Headline
 
-<!-- TBD: holdout table (5 s and 30 s), (d) − (b) with its 90% interval, (d) − (f), B − (f). -->
+Holdout, 5 s ahead, 66,218 one-second rows (full tables: [`reports/holdout.md`](reports/holdout.md)):
+
+| Model | R² vs zero | IC | Dir. acc. (>1 bp moves) |
+|---|---|---|---|
+| (a) ridge, 18 base features | 1.07% | 0.108 | 56.4% |
+| (b) ridge, base + 2 hand-made terms | **1.15%** | 0.110 | 56.5% |
+| (c) network, base | 1.10% | 0.106 | 56.5% |
+| (d) network, base + hand-made | 1.08% | 0.105 | 56.2% |
+| (e) queue imbalance only, straight line | 1.05% | 0.102 | 56.3% |
+| (f) queue imbalance only, cubic | 1.05% | 0.103 | 55.9% |
+| Transformer | 0.99% | 0.103 | 55.9% |
+| tanh network + regime inputs | 0.49% | 0.089 | 55.1% |
+| B: average of (f), tanh network, Transformer | 1.14% | 0.108 | 56.2% |
+
+| Question (5 s) | Difference in R² | 90% block-bootstrap interval |
+|---|---|---|
+| Network beats ridge? (d) − (b) — **primary** | −0.06 pp | −0.14 to −0.00 |
+| Network beats ridge, base features? (c) − (a) | +0.04 pp | −0.02 to +0.09 |
+| Network adds beyond the imbalance curve? (d) − (f) | +0.03 pp | −0.07 to +0.15 |
+| Average B beats (f)? | +0.09 pp | +0.03 to +0.16 |
+
+At 30 s every model is at or below zero (best: (e) −0.06%); the networks are clearly worse
+((c) − (a) −0.67 pp, interval −0.89 to −0.40).
 
 ## What I built
 
@@ -25,7 +52,7 @@ capture was held back and scored once, after the choices were frozen.
 | Split | `research/split.py` | Development / holdout files written separately; the holdout loader refuses to run until DECISIONS.md has a "Freeze" entry. 5 purged, expanding walk-forward folds on development. |
 | Models | `research/ridge.py`, `nn.py`, `deep.py`, `reference.py`, `regime.py`, `multihorizon.py`, `fine.py`, `combine.py` | Ridge (a, b), the pre-registered networks (c, d), two one-input reference models (e, f), and the exploratory families in DECISIONS 3–9. Each family gets the same budget: 20 settings, chosen on mean fold R². |
 | Evaluation | `research/compare.py`, `importance.py`, `holdout.py` | Fold-by-fold comparisons with a fixed rule (wins ≥ 4/5 folds and mean gain > its standard error), permutation importance, and the one-time holdout score with block-bootstrap intervals. |
-| Notebook | `notebooks/` | <!-- TBD: the narrative notebook --> |
+| Notebook | `notebooks/report.ipynb` | The narrative: question, data, validation, results, holdout, costs. Reads saved results only. |
 
 ## How to run it
 
@@ -55,7 +82,10 @@ python -m research.combine && python -m research.compare
 python -m research.holdout                        # -> reports/holdout.md
 ```
 
-**Sample data.** <!-- TBD: sample_data/ zip, size, and how to point the pipeline at it. -->
+**Sample data.** `sample_data/raw_sample.zip` is 10 minutes of the raw BTCUSDT capture (bbo, trades,
+depth10, local book; 4 Dec 12:00 UTC) with that day's event log, in the collector's folder layout.
+`sample_data/features/features_dev.parquet` is the last 3 hours of development features, enough to run
+the models: `python -m research.ridge --features sample_data/features --out sample_data/results`.
 
 ## Data quality
 
@@ -92,15 +122,48 @@ own trade archive: [`reports/archive_check.md`](reports/archive_check.md); what 
 
 ## What I found
 
-<!-- TBD after the full-data runs -->
+1. **The signal is the queue imbalance at the touch, and little else.** Shuffling the imbalance inputs
+   removes more than each model's whole score; no other single input matters by more than about 0.2 pp
+   (permutation importance on the first ~25 h of development data). The effect is mildly curved (a cubic beats a line in
+   every development fold) but the curve adds almost nothing on the holdout.
+2. **The networks did not beat ridge.** On the first ~25 h they did, in every fold (+0.67 pp). On the full
+   development data the gain shrank to +0.12 ± 0.09 pp (3/5 folds, failing the rule fixed in advance), and
+   on the holdout ridge was slightly better. The early "win" came from the first, most predictable hours;
+   more data and the holdout removed it. My hypothesis (a curved, regime-dependent effect a network can
+   exploit) is not supported at this sample size.
+3. **More architecture didn't help.** Other activations, GRU/LSTM, a Transformer (encoder and
+   multi-horizon decoder), raw-return inputs, volatility-scaled targets and a 100 ms view of the last
+   two seconds all landed at or below the one-input curve (DECISIONS 3–9). Regime inputs hurt badly on
+   the holdout (0.49%), probably because regime values outside the training range break them, as
+   DECISIONS 6 found on development.
+4. **Predictability drifts.** R² against zero ranged from about 0.2% to 5% between 12-hour folds. Any single
+   number here is one draw from a moving target.
+5. **It would not pay a taker.** On a development fold the best forecasts earned under about 1 bp per
+   trade before costs, against a retail taker fee of about 5 bp; it is a market-maker's signal at best
+   (break-even curve on the holdout in the notebook).
 
 ## What I would do with another week (ranked)
 
-<!-- TBD -->
+1. **Re-tune every family on the full development data.** Only ridge, (e)/(f), (c)/(d) and the Transformer
+   were re-run on it before the deadline; the tanh networks kept settings chosen on the first ~25 h.
+2. **A longer capture** (2–3 weeks), so the folds span several volatility regimes and the holdout is not one
+   18-hour period.
+3. **Model the queue directly**: depletion rates and queue size relative to typical trade size, rather than
+   more layers on the same 20 features.
+4. **A proper maker simulation** with queue position and fill probability, since that is the only way this
+   signal could be traded.
+5. **Investigate the 4 Dec 23:10 UTC feed delay** and add a live latency alarm to the collector.
 
 ## What I'd change about what I did
 
-<!-- TBD -->
+- **Run the full-data folds before exploring.** I explored eight model families on the first day of data,
+  where the networks looked better than they were. Rebuilding features on the full development set first
+  would have shown the smaller gap before I spent time on architectures.
+- **Budget compute for the deadline.** The full re-run was planned for the final day and depended on free
+  GPU quota; one rerun was cut short. Running it the evening the capture ended would have avoided that.
+- **Scale-test the data-quality report early.** It worked on one day of data and ran out of memory on four.
+- **Fewer, sharper experiments.** Several families tested variations of the same idea; one well-designed
+  ablation of the imbalance features would have answered more.
 
 ## Repository layout
 
