@@ -51,7 +51,7 @@ At 30 s every model is at or below zero (best: (e) −0.06%); the networks are c
 | Features | `research/features.py`, `research/features_fine.py` | A 1-second grid with 18 base features + 2 hand-made terms (DECISIONS 1), built only from data received before each second (`ts_local < t`). Targets: spot log-mid move over the next 5 s and 30 s, in bp. A 100 ms view of the last 2 s for one model. |
 | Split | `research/split.py` | Development / holdout files written separately; the holdout loader refuses to run until DECISIONS.md has a "Freeze" entry. 5 purged, expanding walk-forward folds on development. |
 | Models | `research/ridge.py`, `nn.py`, `deep.py`, `reference.py`, `regime.py`, `multihorizon.py`, `fine.py`, `combine.py` | Ridge (a, b), the pre-registered networks (c, d), two one-input reference models (e, f), and the exploratory families in DECISIONS 3–9. Each family gets the same budget: 20 settings, chosen on mean fold R². |
-| Evaluation | `research/compare.py`, `importance.py`, `holdout.py` | Fold-by-fold comparisons with a fixed rule (wins ≥ 4/5 folds and mean gain > its standard error), permutation importance, and the one-time holdout score with block-bootstrap intervals. |
+| Evaluation | `research/compare.py`, `importance.py`, `holdout.py` (results: `reports/comparison_full.md`, `importance.md`, `holdout.md`) | Fold-by-fold comparisons with a fixed rule (wins ≥ 4/5 folds and mean gain > its standard error), permutation importance, and the one-time holdout score with block-bootstrap intervals. |
 | Notebook | `notebooks/report.ipynb` | The narrative: question, data, validation, results, holdout, costs. Reads saved results only. |
 
 ## How to run it
@@ -123,8 +123,11 @@ own trade archive: [`reports/archive_check.md`](reports/archive_check.md); what 
 ## What I found
 
 1. **The signal is the queue imbalance at the touch, and little else.** Shuffling the imbalance inputs
-   removes more than each model's whole score; no other single input matters by more than about 0.2 pp
-   (permutation importance on the first ~25 h of development data). The effect is mildly curved (a cubic beats a line in
+   costs ridge (b) 0.71 pp and the networks about 1.1 pp of R², more than each model's whole score
+   (0.52–0.64%). The only other input that matters is the spot move over the last 5 s (0.15–0.20 pp,
+   the same for all three models); everything else is within noise
+   ([`reports/importance.md`](reports/importance.md): full development data, run after the Freeze,
+   no holdout data). The effect is mildly curved (a cubic beats a line in
    every development fold) but the curve adds almost nothing on the holdout.
 2. **The networks did not beat ridge.** On the first ~25 h they did, in every fold (+0.67 pp). On the full
    development data the gain shrank to +0.12 ± 0.09 pp (3/5 folds, failing the rule fixed in advance), and
