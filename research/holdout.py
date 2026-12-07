@@ -117,6 +117,8 @@ def main(argv=None):
                       "development folds, then scored here once.", ""]
     for h in HORIZONS:
         preds, y, t = predict_all(dev, hold, h, Path(args.results))
+        Path(args.out).mkdir(parents=True, exist_ok=True)
+        np.savez(Path(args.out) / f"holdout_preds_y{h}.npz", y=y, t=t, **preds)   # for the notebook's charts
         out[h] = {"n": int(len(y)), "models": {m: score(y, p) for m, p in preds.items()}, "pairs": {}}
         lines += [f"## {h} s horizon ({len(y):,} rows)", "",
                   "| Model | R² vs zero % | IC | Dir. acc. >1 bp | RMSE bp |", "|---|---|---|---|---|"]
