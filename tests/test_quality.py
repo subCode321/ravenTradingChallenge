@@ -56,7 +56,7 @@ def test_finds_planted_gap_missing_trades_and_drift(tmp_path):
     perp = summary.set_index("stream").loc["perp BTC bbo"]
     assert perp.abnormal_gaps == 1 and perp.longest_gap_s == 30
 
-    t_sum, holes = trade_id_gaps(con)
+    t_sum, holes = trade_id_gaps(con, data)
     assert int(t_sum.missing.iloc[0]) == 3
     assert int(holes.missing_ids.iloc[0]) == 3
 
@@ -66,3 +66,50 @@ def test_finds_planted_gap_missing_trades_and_drift(tmp_path):
     report = build_report(data, logs)
     assert "stream went silent" in report
     assert "| trades | binance_spot | BTCUSDT | 98 | 1 |" in report      # the duplicate
+
+
+def test_hour_by_hour_checks_stitch_across_hours(tmp_path):
+    sink = ParquetSink(tmp_path / "data")
+    ids = [i for i in range(1, 201) if i not in (100, 101)]      # hole of 2 right at the top of the hour
+    for i in ids:
+        sink.add("trades", trade(T0 + 3600 * US - 100 * US + i * US, 5000 + i))   # ids 1-99 before, 102+ after
+    sink.add("trades", trade(T0 + 3600 * US + 150 * US, 5150))   # duplicate within the second hour
+    sink.write_batches(sink._take())
+    data = tmp_path / "data"
+    con, tables = connect(data)
+    t_sum, holes = trade_id_gaps(con, data)
+    assert int(t_sum.received.iloc[0]) == 198 and int(t_sum.missing.iloc[0]) == 2
+    assert len(holes) == 1 and int(holes.missing_ids.iloc[0]) == 2
+    from research.quality import duplicates, hour_globs
+    assert len(hour_globs(data, "trades")) == 2
+    d = duplicates(con, tables, data)
+    assert int(d.duplicate_rows.sum()) == 1 and int(d.rows.sum()) == 199
+
+
+def test_book_checks_hour_by_hour(tmp_path):
+    from research.quality import book_checks
+    import pandas as pd
+    sink = ParquetSink(tmp_path / "data")
+    lv = lambda x: [x + k for k in range(10)]
+    start = T0 + 3600 * US - 60 * US                                  # one minute before the top of the hour
+    for i in range(120):                                              # one row per second for two minutes
+        ts, uid = start + i * US, 10_000 + i
+        valid = not (30 <= i < 40)                                    # 10 s invalid in the first hour
+        sink.add("book", {"ts_local": ts, "ts_exchange": ts, "ts_txn": ts, "venue": "binance_spot", "symbol": "BTCUSDT",
+                          "update_id": uid, "first_update_id": uid, "prev_update_id": uid - 1, "book_valid": valid,
+                          "bid_px": lv(100.0), "bid_qty": lv(1.0), "ask_px": lv(200.0), "ask_qty": lv(1.0),
+                          "conn_id": "c", "recv_seq": i})
+        if i % 10 == 0:
+            same = i != 50                                            # one snapshot disagrees
+            sink.add("depth", {"ts_local": ts, "ts_exchange": ts, "ts_txn": ts, "venue": "binance_spot", "symbol": "BTCUSDT",
+                               "update_id": uid, "first_update_id": None, "prev_update_id": None,
+                               "bid_px": lv(100.0 if same else 99.0), "bid_qty": lv(1.0), "ask_px": lv(200.0),
+                               "ask_qty": lv(1.0), "conn_id": "c", "recv_seq": i})
+    sink.write_batches(sink._take())
+    data = tmp_path / "data"
+    con, tables = connect(data)
+    bc = book_checks(con, tables, pd.DataFrame(columns=["event"]), data)
+    v = bc["validity"].iloc[0]
+    assert v.invalid_marks == 10 and abs(v.valid_hours * 3600 - 109) < 1e-6   # 119 s span, 10 s invalid, stitched across the hour
+    d = bc["vs_depth10"].iloc[0]
+    assert d.depth10_snapshots == 12 and d.same_update_id == 11 and d.identical_top10 == 10   # i=30 is invalid, i=50 differs

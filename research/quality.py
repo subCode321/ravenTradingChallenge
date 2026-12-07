@@ -59,6 +59,21 @@ def md_table(df: pd.DataFrame, floatfmt: str = "{:,.2f}") -> str:
     return "\n".join(lines) + "\n"
 
 
+# ------------------------------------------------------------------ per-hour reading
+
+def hour_globs(data_dir: Path, table: str) -> list[tuple[str, str]]:
+    """The collector writes <table>/<venue>/<symbol>/<YYYY-MM-DD>/<HH>/part-*.parquet. Heavy
+    checks read one hour at a time and add the results up, so memory stays small however
+    long the capture is. Returns [(hour label, glob)] in time order."""
+    root = Path(data_dir) / table
+    hours = sorted({(q.parent.name, q.name) for q in root.glob("*/*/*/*") if q.is_dir()})
+    return [(f"{d} {h}", root.as_posix() + f"/*/*/{d}/{h}/*.parquet") for d, h in hours]
+
+
+def read_hour(glob: str) -> str:
+    return f"read_parquet('{glob}', union_by_name = true)"
+
+
 # ------------------------------------------------------------------ 1. coverage
 
 def coverage(con, tables) -> pd.DataFrame:
@@ -164,7 +179,10 @@ def gaps(con, tables):
 
 # ------------------------------------------------------------------ 4. duplicates & trade ids
 
-def duplicates(con, tables) -> pd.DataFrame:
+def duplicates(con, tables, data_dir: Path) -> pd.DataFrame:
+    """Rows sharing an id with another row. Counted within each hour folder: two copies of one
+    message arrive milliseconds apart, so both land in the same hour folder (except a pair
+    that straddles the top of an hour)."""
     keys = {"bbo": "update_id", "trades": "agg_id", "depth": "update_id",
             "trades_bybit": "trade_id", "book": "update_id"}
     parts = []
@@ -172,30 +190,53 @@ def duplicates(con, tables) -> pd.DataFrame:
         if t not in tables:
             continue
         valid = "WHERE book_valid" if t == "book" else ""
-        parts.append(con.sql(f"""
-            SELECT '{t}' AS "table", venue, symbol, count(*) AS rows,
-                   count(*) - count(DISTINCT {k}) AS duplicate_rows
-            FROM {t} {valid} GROUP BY ALL""").df())
-    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+        for _, g in hour_globs(data_dir, t):
+            parts.append(con.sql(f"""
+                SELECT '{t}' AS "table", venue, symbol, count(*) AS rows,
+                       count(*) - count(DISTINCT {k}) AS duplicate_rows
+                FROM {read_hour(g)} {valid} GROUP BY ALL""").df())
+    if not parts:
+        return pd.DataFrame()
+    return (pd.concat(parts, ignore_index=True).groupby(["table", "venue", "symbol"], as_index=False)
+            [["rows", "duplicate_rows"]].sum())
 
 
-def trade_id_gaps(con) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Binance aggregate-trade ids are consecutive per symbol; holes are trades we missed."""
-    summary = con.sql("""
-        SELECT venue, symbol, count(DISTINCT agg_id) AS received,
-               max(agg_id) - min(agg_id) + 1 AS expected,
-               max(agg_id) - min(agg_id) + 1 - count(DISTINCT agg_id) AS missing
-        FROM trades GROUP BY ALL ORDER BY ALL""").df()
+def trade_id_gaps(con, data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Binance aggregate-trade ids are consecutive per symbol; holes are trades we missed.
+    Read hour by hour; a hole across the top of an hour is found from the last id seen."""
+    state, holes = {}, []
+    for _, g in hour_globs(data_dir, "trades"):
+        df = con.sql(f"""SELECT venue, symbol, agg_id, min(ts_local) AS ts FROM {read_hour(g)}
+                         GROUP BY ALL ORDER BY venue, symbol, agg_id""").df()
+        for (v, sym), grp in df.groupby(["venue", "symbol"], sort=False):
+            ids, ts = grp.agg_id.to_numpy(np.int64), grp.ts.to_numpy(np.int64)
+            st = state.get((v, sym))
+            if st is not None:
+                keep = ids > st["last_id"]                  # a copy already seen last hour
+                ids, ts = ids[keep], ts[keep]
+                if not len(ids):
+                    continue
+                pid, pts, cid, cts = np.r_[st["last_id"], ids[:-1]], np.r_[st["last_ts"], ts[:-1]], ids, ts
+            else:
+                st = {"first": int(ids[0]), "received": 0}
+                pid, pts, cid, cts = ids[:-1], ts[:-1], ids[1:], ts[1:]
+            m = cid - pid > 1
+            if m.any():
+                holes.append(pd.DataFrame({"venue": v, "symbol": sym, "prev_ts": pts[m], "ts": cts[m],
+                                           "missing_ids": cid[m] - pid[m] - 1}))
+            st.update(received=st["received"] + len(ids), last_id=int(ids[-1]), last_ts=int(ts[-1]))
+            state[(v, sym)] = st
+    summary = pd.DataFrame([{"venue": v, "symbol": sym, "received": st["received"],
+                             "expected": st["last_id"] - st["first"] + 1} for (v, sym), st in sorted(state.items())])
+    if summary.empty:
+        return summary, pd.DataFrame()
+    summary["missing"] = summary.expected - summary.received
     summary["received_pct"] = 100 * summary.received / summary.expected
-    holes = con.sql("""
-        WITH ids AS (SELECT DISTINCT venue, symbol, agg_id, min(ts_local) AS ts FROM trades GROUP BY ALL),
-             w AS (SELECT *, lag(agg_id) OVER (PARTITION BY venue, symbol ORDER BY agg_id) AS prev_id,
-                             lag(ts) OVER (PARTITION BY venue, symbol ORDER BY agg_id) AS prev_ts FROM ids)
-        SELECT venue, symbol, prev_ts, ts, agg_id - prev_id - 1 AS missing_ids
-        FROM w WHERE agg_id - prev_id > 1 ORDER BY missing_ids DESC LIMIT 15""").df()
-    holes["after_utc"] = holes.prev_ts.map(utc)
-    holes["resumed_utc"] = holes.ts.map(utc)
-    return summary, holes[["venue", "symbol", "after_utc", "resumed_utc", "missing_ids"]]
+    h = (pd.concat(holes, ignore_index=True).sort_values("missing_ids", ascending=False).head(15)
+         if holes else pd.DataFrame(columns=["venue", "symbol", "prev_ts", "ts", "missing_ids"]))
+    h["after_utc"] = h.prev_ts.map(utc)
+    h["resumed_utc"] = h.ts.map(utc)
+    return summary, h[["venue", "symbol", "after_utc", "resumed_utc", "missing_ids"]]
 
 
 # ------------------------------------------------------------------ 5. book sanity
@@ -211,21 +252,33 @@ def quote_sanity(con) -> pd.DataFrame:
         FROM bbo GROUP BY ALL ORDER BY ALL""").df()
 
 
-def book_checks(con, tables, ev: pd.DataFrame) -> dict[str, pd.DataFrame]:
+def book_checks(con, tables, ev: pd.DataFrame, data_dir: Path) -> dict[str, pd.DataFrame]:
     out = {}
     if "book" not in tables:
         return out
-    # Time valid: from each valid row to the next row (valid or not) on the same venue.
-    out["validity"] = con.sql(f"""
-        WITH o AS (SELECT venue, ts_local, book_valid,
-                          lead(ts_local) OVER (PARTITION BY venue ORDER BY ts_local, recv_seq) AS nxt
-                   FROM book)
-        SELECT venue, count(*) FILTER (WHERE NOT book_valid) AS invalid_marks,
-               sum(CASE WHEN book_valid THEN least(coalesce(nxt - ts_local, 0), 5 * {US}) ELSE 0 END)
-                   / {US} / 3600 AS valid_hours,
-               (max(ts_local) - min(ts_local)) / {US} / 3600 AS span_hours
-        FROM o GROUP BY venue ORDER BY venue""").df()
-    out["validity"]["valid_pct"] = 100 * out["validity"].valid_hours / out["validity"].span_hours
+    # Time valid: from each valid row to the next row (valid or not) on the same venue, capped at
+    # 5 s. Hour by hour; the step across the top of each hour is added from the last row seen.
+    per_hour = []
+    for _, g in hour_globs(data_dir, "book"):
+        per_hour.append(con.sql(f"""
+            WITH o AS (SELECT venue, ts_local, book_valid,
+                              lead(ts_local) OVER (PARTITION BY venue ORDER BY ts_local, recv_seq) AS nxt
+                       FROM {read_hour(g)})
+            SELECT venue, count(*) FILTER (WHERE NOT book_valid) AS invalid_marks,
+                   sum(CASE WHEN book_valid AND nxt IS NOT NULL THEN least(nxt - ts_local, 5 * {US}) ELSE 0 END) AS valid_us,
+                   min(ts_local) AS first_ts, max(ts_local) AS last_ts, arg_max(book_valid, ts_local) AS last_valid
+            FROM o GROUP BY venue""").df())
+    rows = []
+    if per_hour:
+        for v, gv in pd.concat(per_hour, ignore_index=True).sort_values("first_ts").groupby("venue"):
+            prev_valid = gv.last_valid.to_numpy()[:-1].astype(bool)
+            step = np.minimum(gv.first_ts.to_numpy()[1:] - gv.last_ts.to_numpy()[:-1], 5 * US)
+            valid = gv.valid_us.sum() + step[prev_valid].sum()
+            rows.append({"venue": v, "invalid_marks": int(gv.invalid_marks.sum()), "valid_hours": valid / US / 3600,
+                         "span_hours": (gv.last_ts.max() - gv.first_ts.min()) / US / 3600})
+    out["validity"] = pd.DataFrame(rows)
+    if len(out["validity"]):
+        out["validity"]["valid_pct"] = 100 * out["validity"].valid_hours / out["validity"].span_hours
 
     b = ev[ev.event.isin(["book_refresh_check", "book_invalid", "book_snapshot_failed"])] if len(ev) else ev
     if len(b):
@@ -243,16 +296,24 @@ def book_checks(con, tables, ev: pd.DataFrame) -> dict[str, pd.DataFrame]:
     if "depth" in tables:
         # Where our book and Binance's depth10 snapshot carry the same update id, they
         # describe the same instant: compare the top 10 levels exactly.
-        out["vs_depth10"] = con.sql("""
-            WITH b AS (SELECT venue, update_id, bid_px[1:10] AS bp, bid_qty[1:10] AS bq,
-                              ask_px[1:10] AS ap, ask_qty[1:10] AS aq FROM book WHERE book_valid),
-                 d AS (SELECT venue, update_id, bid_px AS bp, bid_qty AS bq, ask_px AS ap, ask_qty AS aq
-                       FROM depth WHERE symbol = 'BTCUSDT')
-            SELECT d.venue, count(*) AS depth10_snapshots,
-                   count(b.update_id) AS same_update_id,
-                   count(*) FILTER (WHERE b.bp = d.bp AND b.bq = d.bq AND b.ap = d.ap AND b.aq = d.aq) AS identical_top10
-            FROM d LEFT JOIN b ON d.venue = b.venue AND d.update_id = b.update_id
-            GROUP BY d.venue ORDER BY d.venue""").df()
+        # Hour by hour: the two rows for one update id arrive within milliseconds.
+        book_hours = dict(hour_globs(data_dir, "book"))
+        parts = []
+        for label, g in hour_globs(data_dir, "depth"):
+            if label not in book_hours:
+                continue
+            parts.append(con.sql(f"""
+                WITH b AS (SELECT venue, update_id, bid_px[1:10] AS bp, bid_qty[1:10] AS bq,
+                                  ask_px[1:10] AS ap, ask_qty[1:10] AS aq FROM {read_hour(book_hours[label])} WHERE book_valid),
+                     d AS (SELECT venue, update_id, bid_px AS bp, bid_qty AS bq, ask_px AS ap, ask_qty AS aq
+                           FROM {read_hour(g)} WHERE symbol = 'BTCUSDT')
+                SELECT d.venue, count(*) AS depth10_snapshots,
+                       count(b.update_id) AS same_update_id,
+                       count(*) FILTER (WHERE b.bp = d.bp AND b.bq = d.bq AND b.ap = d.ap AND b.aq = d.aq) AS identical_top10
+                FROM d LEFT JOIN b ON d.venue = b.venue AND d.update_id = b.update_id
+                GROUP BY d.venue""").df())
+        if parts:
+            out["vs_depth10"] = pd.concat(parts, ignore_index=True).groupby("venue", as_index=False).sum()
     return out
 
 
@@ -269,7 +330,7 @@ def clock_offset(con, minutes: int = 10) -> pd.DataFrame:
     w = minutes * 60 * US
     df = con.sql(f"""
         SELECT ts_local // {w} * {w} AS t, min(ts_local - ts_exchange) / 1000.0 AS min_ms,
-               median(ts_local - ts_exchange) / 1000.0 AS median_ms
+               approx_quantile(ts_local - ts_exchange, 0.5) / 1000.0 AS median_ms
         FROM bbo WHERE venue = 'binance_um' AND symbol = 'BTCUSDT' AND ts_exchange IS NOT NULL
         GROUP BY 1 ORDER BY 1""").df()
     df["utc"] = df.t.map(utc)
@@ -358,16 +419,16 @@ def build_report(data_dir: Path, logs_dir: Path) -> str:
     out.append("\n## 4. Duplicates and missing trades\n\nDuplicates are expected where two connections "
                "overlap (planned rotation) and in Bybit's level-1 book, which re-sends an unchanged "
                "snapshot (same update id) after 3 s. Both are dropped by id downstream.\n\n"
-               + md_table(duplicates(con, tables)))
+               + md_table(duplicates(con, tables, data_dir)))
     if "trades" in tables:
-        t_sum, holes = trade_id_gaps(con)
+        t_sum, holes = trade_id_gaps(con, data_dir)
         out.append("\nBinance aggregate-trade ids are consecutive, so `missing` is the exact number "
                    "of aggregate trades we never received.\n\n" + md_table(t_sum)
                    + "\nLargest holes:\n\n" + md_table(holes))
 
     out.append("\n## 5. Book sanity\n\nTop-of-book quotes: crossed (bid > ask), locked (bid = ask), "
                "non-positive prices or sizes.\n\n" + md_table(quote_sanity(con)))
-    bc = book_checks(con, tables, ev)
+    bc = book_checks(con, tables, ev, data_dir)
     if "validity" in bc:
         out.append("\nLocal order book: share of time the book was valid.\n\n" + md_table(bc["validity"]))
     if "self_checks" in bc:
