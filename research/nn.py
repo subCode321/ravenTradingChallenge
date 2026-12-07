@@ -56,6 +56,7 @@ PATIENCE = 4
 VAL_SHARE = 0.15
 CLIP_SD = 10.0          # standardised inputs clipped to +-10 sd, so one wild tick can't blow up training
 FEATURE_SETS = {"c": BASE, "d": BASE + HANDMADE}
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"   # same model either way; GPU is just faster
 
 
 def settings(n: int = N_SETTINGS, seed: int = SETTINGS_SEED) -> list[dict]:
@@ -90,20 +91,21 @@ def train_one(X, y, t, tr, cfg: dict, horizon: int, seed: int) -> tuple[MLP, cal
 
     mu, sd = X[fit].mean(0), X[fit].std(0)
     sd[sd == 0] = 1.0
-    prep = lambda A: torch.from_numpy(np.clip((A - mu) / sd, -CLIP_SD, CLIP_SD).astype(np.float32))
+    prep = lambda A: torch.from_numpy(np.clip((A - mu) / sd, -CLIP_SD, CLIP_SD).astype(np.float32)).to(DEVICE)
     Xf, Xv = prep(X[fit]), prep(X[val])
-    yf, yv = torch.from_numpy(y[fit].astype(np.float32)), torch.from_numpy(y[val].astype(np.float32))
+    yf = torch.from_numpy(y[fit].astype(np.float32)).to(DEVICE)
+    yv = torch.from_numpy(y[val].astype(np.float32)).to(DEVICE)
 
     torch.manual_seed(seed)
     g = torch.Generator().manual_seed(seed)
-    model = MLP(X.shape[1], cfg["layers"], cfg["width"], cfg["dropout"], float(yf.mean()))
+    model = MLP(X.shape[1], cfg["layers"], cfg["width"], cfg["dropout"], float(yf.mean())).to(DEVICE)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=WEIGHT_DECAY)
     lossf = nn.MSELoss()
 
     best, best_state, bad, epochs = np.inf, None, 0, 0
     for epoch in range(MAX_EPOCHS):
         model.train()
-        for idx in torch.randperm(len(Xf), generator=g).split(BATCH):
+        for idx in torch.randperm(len(Xf), generator=g).to(DEVICE).split(BATCH):
             opt.zero_grad()
             loss = lossf(model(Xf[idx]), yf[idx])
             loss.backward()
@@ -126,7 +128,7 @@ def train_one(X, y, t, tr, cfg: dict, horizon: int, seed: int) -> tuple[MLP, cal
 
 def predict(model, prep, X) -> np.ndarray:
     with torch.no_grad():
-        return model(prep(X)).numpy().astype(np.float64)
+        return model(prep(X)).cpu().numpy().astype(np.float64)
 
 
 def evaluate(df: pd.DataFrame, features: list[str], horizon: int, cfgs: list[dict], log=print) -> dict:

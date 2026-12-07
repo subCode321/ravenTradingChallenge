@@ -1,12 +1,13 @@
 # Runs on the full development data (after the collectors are stopped).
 #
-#   .\scripts\run_evening.ps1 -Stage laptop        # features, then the models the holdout needs, then the rest
+#   .\scripts\run_evening.ps1 -Stage features      # laptop: feature files + data reports (then use notebooks\colab_all.ipynb)
+#   .\scripts\run_evening.ps1 -Stage laptop        # or: features, then every model on the laptop
 #   .\scripts\run_evening.ps1 -Stage after_colab   # after the Colab results are copied into reports\results
 #
 # Run from the repo root with the venv active. A failing model run stops the script; a failing
 # report (data quality, archive check) only prints a warning, so it cannot block the models.
 # Steps are ordered by importance: if time runs out, Ctrl+C after the "ESSENTIAL DONE" line.
-param([Parameter(Mandatory)][ValidateSet("laptop", "after_colab")][string]$Stage)
+param([Parameter(Mandatory)][ValidateSet("features", "laptop", "after_colab")][string]$Stage)
 $ErrorActionPreference = "Stop"
 
 function Run([string]$what, [switch]$Soft) {
@@ -20,7 +21,15 @@ function Run([string]$what, [switch]$Soft) {
     Write-Host ("    done in {0:N0} min" -f ((Get-Date) - $t).TotalMinutes) -ForegroundColor Green
 }
 
-if ($Stage -eq "laptop") {
+if ($Stage -eq "features") {
+    Run "python -m research.features"
+    Run "python -m research.features_fine"
+    Write-Host "`nFeatures rebuilt. Upload data\features\features_dev.parquet and features_fine_dev.parquet to My Drive/raven and start notebooks\colab_all.ipynb now." -ForegroundColor Yellow
+    Run "python -m research.quality" -Soft
+    Run "python -m research.archive_check" -Soft
+    Write-Host "`nDone. Send me reports\data_quality.md and reports\archive_check.md." -ForegroundColor Yellow
+}
+elseif ($Stage -eq "laptop") {
     Run "python -m research.features"
     Run "python -m research.features_fine"
     Write-Host "`nFeatures rebuilt. You can upload data\features\features_dev.parquet and features_fine_dev.parquet to Drive and start Colab now." -ForegroundColor Yellow
